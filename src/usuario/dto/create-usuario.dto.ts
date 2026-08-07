@@ -10,7 +10,7 @@ export class CreateUsuarioDto {
   email: string;
 
   @IsString()
-  @MinLength(6, { message: 'A senha deve ter no mínimo 6 caracteres.' })
+  @MinLength(3, { message: 'A senha deve ter no mínimo 3 caracteres.' })
   @IsNotEmpty({ message: 'A senha é obrigatória.' })
   senha: string;
 }

@@ -15,7 +15,10 @@ export class Word {
   @Column()
   dificuldade: string;
 
-  @Column()
+  @Column({ default: 'Geral' })
+  categoria: string;
+
+  @Column({ type: 'text', nullable: true })
   exemplo: string;
 
   @OneToMany(() => UsuarioWordStatus, (status) => status.word)

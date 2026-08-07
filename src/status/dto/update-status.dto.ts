@@ -1,5 +1,15 @@
+import { IsIn, IsInt, IsNotEmpty } from 'class-validator';
+
 export class UpdateStatusDto {
+  @IsInt()
+  @IsNotEmpty()
   id_usuario: number;
+
+  @IsInt()
+  @IsNotEmpty()
   id_word: number;
-  tipo: 'acerto' | 'erro'; // Para sabermos qual contador incrementar
+
+  @IsIn(['acerto', 'erro'], { message: 'O tipo deve ser "acerto" ou "erro".' })
+  @IsNotEmpty()
+  tipo: 'acerto' | 'erro';
 }

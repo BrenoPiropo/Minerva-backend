@@ -6,6 +6,7 @@ import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { UsuarioModule } from '../usuario/usuario.module';
+import { requireJwtSecret } from '../config/environment';
 
 @Module({
   imports: [
@@ -15,8 +16,9 @@ import { UsuarioModule } from '../usuario/usuario.module';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
-        secret: configService.get<string>('JWT_SECRET') || 'minerva_jwt_secret_key_prod_2026_change_me',
+        secret: requireJwtSecret(configService.get('JWT_SECRET')),
         signOptions: {
+          algorithm: 'HS256',
           expiresIn: configService.get<string>('JWT_EXPIRES_IN') || '7d',
         },
       }),

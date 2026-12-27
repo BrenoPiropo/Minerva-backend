@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { dayKey } from '../gamification/rules';
 import { Usuario } from '../entities/usuario.entity';
 
 @Injectable()
@@ -17,7 +18,7 @@ export class NotificationService {
    */
   async sendExpoPushNotification(targetToken: string, title: string, body: string, data: object = {}) {
     if (!targetToken || !targetToken.startsWith('ExponentPushToken')) {
-      this.logger.warn(`Token Push do Expo inválido ou ausente: ${targetToken}`);
+      this.logger.warn('Invalid or missing Expo push token');
       return { success: false, reason: 'Invalid token' };
     }
 
@@ -39,7 +40,7 @@ export class NotificationService {
       });
 
       const resData = await response.json();
-      this.logger.log(`Notificação Push enviada para ${targetToken}: ${JSON.stringify(resData)}`);
+      this.logger.log('Expo push request completed');
       return { success: true, result: resData };
     } catch (error) {
       this.logger.error(`Falha ao enviar Push Notification Expo: ${error.message}`);
@@ -51,12 +52,12 @@ export class NotificationService {
    * Notifica usuários em risco de perder a Ofensiva (Streak) do dia.
    */
   async notificarOfensivasEmRisco() {
-    const hoje = new Date();
-    hoje.setHours(0, 0, 0, 0);
+    const ontem = dayKey(new Date(Date.now()-86400000));
+
 
     const usuarios = await this.usuarioRepository.createQueryBuilder('u')
       .where('u.push_token IS NOT NULL')
-      .andWhere('(u.ultima_atividade IS NULL OR u.ultima_atividade < :hoje)', { hoje })
+      .andWhere('u.ultima_atividade = :ontem', { ontem })
       .andWhere('u.ofensiva_atual > 0')
       .getMany();
 

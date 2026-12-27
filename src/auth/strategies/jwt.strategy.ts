@@ -1,12 +1,14 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, NotFoundException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { UsuarioService } from '../../usuario/usuario.service';
+import { requireJwtSecret } from '../../config/environment';
 
 export interface JwtPayload {
   sub: number;
-  email: string;
+  ver?:number;
+  exp: number;
 }
 
 @Injectable()
@@ -18,15 +20,22 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: configService.get<string>('JWT_SECRET') || 'minerva_jwt_secret_key_prod_2026_change_me',
+      algorithms: ['HS256'],
+      secretOrKey: requireJwtSecret(configService.get('JWT_SECRET')),
     });
   }
 
   async validate(payload: JwtPayload) {
-    const usuario = await this.usuarioService.findOne(payload.sub);
-    if (!usuario) {
-      throw new UnauthorizedException('Token inválido ou usuário não encontrado.');
+    if (!Number.isSafeInteger(payload.sub) || payload.sub < 1 || !Number.isSafeInteger(payload.exp)) {
+      throw new UnauthorizedException();
     }
-    return usuario;
+    try {
+      const usuario = await this.usuarioService.findOne(payload.sub);
+      if (!usuario || !Number.isSafeInteger(payload.ver??0) || (payload.ver??0)!==(usuario.session_version??0)) throw new UnauthorizedException();
+      return usuario;
+    } catch (error) {
+      if (error instanceof NotFoundException) throw new UnauthorizedException();
+      throw error;
+    }
   }
 }

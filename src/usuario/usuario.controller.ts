@@ -1,4 +1,20 @@
-import { Controller, Get, Param, Post, Body, Inject, forwardRef } from '@nestjs/common';
+import { DeleteAccountDto } from './dto/delete-account.dto';
+import { Throttle } from '@nestjs/throttler';
+import { UpdateProfileDto } from './dto/update-profile.dto';
+import {
+  Controller,
+  Get,
+  Param,
+  Post,
+  Patch,
+  Delete,
+  Body,
+  Inject,
+  forwardRef,
+  ForbiddenException,
+  GoneException,
+  ParseIntPipe,
+} from '@nestjs/common';
 import { UsuarioService } from './usuario.service';
 import { CreateUsuarioDto } from './dto/create-usuario.dto';
 import { Public } from '../auth/decorators/public.decorator';
@@ -6,6 +22,7 @@ import { AuthService } from '../auth/auth.service';
 import { LoginDto } from '../auth/dto/login.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Usuario } from '../entities/usuario.entity';
+import { privateProfile } from './usuario-response';
 
 @Controller('usuarios')
 export class UsuarioController {
@@ -16,35 +33,55 @@ export class UsuarioController {
   ) {}
 
   @Public()
+  @Throttle({default:{limit:30,ttl:60000}})
   @Post()
-  criar(@Body() dto: CreateUsuarioDto) {
-    return this.usuarioService.create(dto);
+  async criar(@Body() dto: CreateUsuarioDto) {
+    return privateProfile(await this.usuarioService.create(dto));
   }
 
   @Public()
+  @Throttle({default:{limit:10,ttl:60000}})
   @Post('login')
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
   }
 
-  @Public()
   @Get('ranking')
   buscarRanking() {
     return this.usuarioService.getRanking();
   }
 
   @Post('ofensiva')
-  registrarOfensiva(@CurrentUser() user: Usuario) {
-    return this.usuarioService.registrarAtividade(user.id_usuario);
-  }
+  registrarOfensiva() { throw new GoneException('Ofensiva registrada somente por eventos de estudo confirmados.'); }
 
   @Post('push-token')
-  salvarPushToken(@CurrentUser() user: Usuario, @Body('token') token: string) {
-    return this.usuarioService.salvarPushToken(user.id_usuario, token);
+  salvarPushToken() {
+    throw new GoneException('Lembretes remotos desativados; notificacoes locais opcionais serao disponibilizadas posteriormente.');
+  }
+  @Patch('me')
+  async atualizarPerfil(@CurrentUser() user: Usuario, @Body() dto: UpdateProfileDto) {
+    return privateProfile(await this.usuarioService.updateName(user.id_usuario, dto.nome));
+  }
+
+  @Get('me/export')
+  @Throttle({default:{limit:3,ttl:60000}})
+  exportAccount(@CurrentUser() user:Usuario){return this.usuarioService.exportAccount(user.id_usuario);}
+
+  @Delete('me')
+  @Throttle({default:{limit:3,ttl:60000}})
+  deleteAccount(@CurrentUser() user:Usuario,@Body() dto:DeleteAccountDto){return this.usuarioService.deleteAccount(user.id_usuario,dto.senha);}
+
+  @Get('me')
+  buscarMeuPerfil(@CurrentUser() user: Usuario) {
+    return privateProfile(user);
   }
 
   @Get(':id')
-  buscarUm(@Param('id') id: string) {
-    return this.usuarioService.findOne(+id);
+  buscarUm(
+    @CurrentUser() user: Usuario,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    if (id !== user.id_usuario) throw new ForbiddenException();
+    return privateProfile(user);
   }
 }

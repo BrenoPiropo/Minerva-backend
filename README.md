@@ -1,3 +1,14 @@
+# Minerva Backend — versão 1.0
+
+API NestJS/MySQL para o aplicativo de estudos de inglês. A versão 1.0 não inclui tutor de IA.
+
+- Configure `.env` com base em `.env.example`, usando credenciais próprias.
+- Para um banco de teste vazio: `npm ci`, `npm run build`, `npm run migration:run`, `npm run start:dev`.
+- Para um banco legado, **não execute a migration inicial sem revisar o schema e criar backup**.
+- Verificações locais: `npm run typecheck`, `npm run lint`, `npm run build`, `npm test -- --runInBand`.
+- Contrato da API e infraestrutura: [Ciclo 01](docs/minerva-1.0/MN10-005-008.md).
+- Segurança: [Credenciais](docs/minerva-1.0/MN10-003.md) e [autorização](docs/minerva-1.0/MN10-004.md).
+
 <p align="center">
   <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
 </p>

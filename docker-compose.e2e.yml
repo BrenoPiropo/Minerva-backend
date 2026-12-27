@@ -1,0 +1,17 @@
+# Disposable database only; never use the project database or production credentials.
+services:
+  mysql-e2e:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MINERVA_E2E_DB_PASSWORD:?Set a unique test-only password}
+      MYSQL_ROOT_HOST: "%"
+      MYSQL_DATABASE: minerva_android_test
+    ports:
+      - "127.0.0.1:33306:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "--silent"]
+      interval: 5s
+      timeout: 4s
+      retries: 30

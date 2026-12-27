@@ -1,14 +1,10 @@
-import { Controller, Post } from '@nestjs/common';
-import { NotificationService } from './notification.service';
-import { Public } from '../auth/decorators/public.decorator';
-
+import { Controller, Post, UseGuards, GoneException } from '@nestjs/common';
+import { AdminGuard } from '../auth/guards/admin.guard';
 @Controller('notifications')
 export class NotificationController {
-  constructor(private readonly notificationService: NotificationService) {}
-
-  @Public()
+  @UseGuards(AdminGuard)
   @Post('lembrete-ofensiva')
   dispararLembretes() {
-    return this.notificationService.notificarOfensivasEmRisco();
+    throw new GoneException('Envio remoto de lembretes desativado ate a implementacao de notificacoes opcionais.');
   }
 }

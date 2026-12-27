@@ -1,148 +1,54 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, EntityManager, IsNull, Not } from 'typeorm';
 import { DesafioDiario } from '../entities/desafio.entity';
 import { UsuarioDesafio } from '../entities/usuario-desafio.entity';
-import { UsuarioService } from '../usuario/usuario.service';
+import { privateProfile } from '../usuario/usuario-response';
+import { appendEvents, dailyStats, lockUser } from '../gamification/ledger';
+import { dayKey } from '../gamification/rules';
 
+export function challengeProgress(challenge:DesafioDiario,stats:Awaited<ReturnType<typeof dailyStats>>){
+ const amount=challenge.tipo==='acertos'?stats.correct:challenge.tipo==='revisoes'?stats.reviews:challenge.tipo==='estudo'?stats.attempts:challenge.tipo==='xp'?stats.xp:0;
+ return Math.min(challenge.objetivo_quantidade,amount);
+}
 @Injectable()
 export class DesafioService {
-  constructor(
-    @InjectRepository(DesafioDiario)
-    private desafioRepository: Repository<DesafioDiario>,
-    @InjectRepository(UsuarioDesafio)
-    private usuarioDesafioRepository: Repository<UsuarioDesafio>,
-    private usuarioService: UsuarioService,
-  ) {}
-
-  /**
-   * Garante a existência de desafios padrões no catálogo.
-   */
-  async seedDesafiosDefault(): Promise<DesafioDiario[]> {
-    const listaDefault = [
-      {
-        titulo: 'Primeiros Passos do Dia',
-        descricao: 'Acerte 3 palavras de vocabulário hoje.',
-        xp_recompensa: 30,
-        objetivo_quantidade: 3,
-        tipo: 'acertos' as const,
-      },
-      {
-        titulo: 'Foco e Dedicação',
-        descricao: 'Alcance 50 XP em exercícios hoje.',
-        xp_recompensa: 50,
-        objetivo_quantidade: 50,
-        tipo: 'xp' as const,
-      },
-      {
-        titulo: 'Mestre da Memória',
-        descricao: 'Complete 5 revisões de palavras com sucesso.',
-        xp_recompensa: 40,
-        objetivo_quantidade: 5,
-        tipo: 'revisoes' as const,
-      },
-    ];
-
-    for (const item of listaDefault) {
-      const exist = await this.desafioRepository.findOneBy({ titulo: item.titulo });
-      if (!exist) {
-        await this.desafioRepository.save(this.desafioRepository.create(item));
-      }
-    }
-
-    return await this.desafioRepository.find();
-  }
-
-  /**
-   * Busca os desafios do dia para o usuário logado.
-   */
-  async getDesafiosDoDia(usuarioId: number) {
-    const hojeStr = new Date().toISOString().split('T')[0];
-    const desafiosCatalogo = await this.seedDesafiosDefault();
-
-    const desafiosDoUsuario = [];
-
-    for (const desafio of desafiosCatalogo) {
-      let ud = await this.usuarioDesafioRepository.findOne({
-        where: {
-          usuario: { id_usuario: usuarioId },
-          desafio: { id_desafio: desafio.id_desafio },
-          data_desafio: hojeStr,
-        },
-        relations: ['desafio'],
-      });
-
-      if (!ud) {
-        ud = this.usuarioDesafioRepository.create({
-          usuario: { id_usuario: usuarioId } as any,
-          desafio: desafio,
-          progresso_atual: 0,
-          concluido: false,
-          resgatado: false,
-          data_desafio: hojeStr,
-        });
-        await this.usuarioDesafioRepository.save(ud);
-      }
-
-      desafiosDoUsuario.push(ud);
-    }
-
-    return desafiosDoUsuario;
-  }
-
-  /**
-   * Atualiza o progresso dos desafios do dia.
-   */
-  async incrementarProgresso(usuarioId: number, tipo: 'acertos' | 'revisoes' | 'xp', quantidade: number = 1) {
-    const hojeStr = new Date().toISOString().split('T')[0];
-    const desafiosDoDia = await this.getDesafiosDoDia(usuarioId);
-
-    for (const ud of desafiosDoDia) {
-      if (!ud.concluido && ud.desafio.tipo === tipo) {
-        ud.progresso_atual += quantidade;
-        if (ud.progresso_atual >= ud.desafio.objetivo_quantidade) {
-          ud.progresso_atual = ud.desafio.objetivo_quantidade;
-          ud.concluido = true;
-        }
-        await this.usuarioDesafioRepository.save(ud);
-      }
-    }
-  }
-
-  /**
-   * Resgata a recompensa em XP de um desafio concluído.
-   */
-  async resgatarRecompensa(usuarioId: number, idUsuarioDesafio: number) {
-    const ud = await this.usuarioDesafioRepository.findOne({
-      where: {
-        id_usuario_desafio: idUsuarioDesafio,
-        usuario: { id_usuario: usuarioId },
-      },
-      relations: ['desafio'],
-    });
-
-    if (!ud) {
-      throw new NotFoundException('Desafio não encontrado para este usuário.');
-    }
-
-    if (!ud.concluido) {
-      throw new BadRequestException('O desafio ainda não foi concluído.');
-    }
-
-    if (ud.resgatado) {
-      throw new BadRequestException('A recompensa deste desafio já foi resgatada.');
-    }
-
-    ud.resgatado = true;
-    await this.usuarioDesafioRepository.save(ud);
-
-    // Concede o XP bônus ao usuário
-    const usuarioAtualizado = await this.usuarioService.ganharXp(usuarioId, ud.desafio.xp_recompensa);
-
-    return {
-      message: `Recompensa de +${ud.desafio.xp_recompensa} XP resgatada com sucesso!`,
-      xp_recompensa: ud.desafio.xp_recompensa,
-      usuario: usuarioAtualizado,
-    };
-  }
+ constructor(private readonly db:DataSource){}
+ private async refreshProgress(manager:EntityManager,row:UsuarioDesafio,stats:Awaited<ReturnType<typeof dailyStats>>){
+  if(!row.desafio.code||row.resgatado)return row;
+  row.progresso_atual=challengeProgress(row.desafio,stats);
+  row.concluido=row.progresso_atual>=row.desafio.objetivo_quantidade;
+  return manager.getRepository(UsuarioDesafio).save(row);
+ }
+ async getDesafiosDoDia(id:number){
+  return this.db.transaction(async manager=>{
+   await lockUser(manager,id);
+   const day=dayKey(),stats=await dailyStats(manager,id,day);
+   const catalog=await manager.getRepository(DesafioDiario).find({where:{code:Not(IsNull())},order:{id_desafio:'ASC'}});
+   const repo=manager.getRepository(UsuarioDesafio);
+   const rows:UsuarioDesafio[]=[];
+   for(const desafio of catalog){
+    await manager.query('INSERT INTO usuario_desafio (id_usuario,id_desafio,data_desafio,progresso_atual,concluido,resgatado) VALUES (?,?,?,0,0,0) ON DUPLICATE KEY UPDATE id_usuario=id_usuario',[id,desafio.id_desafio,day]);
+    const row=await repo.findOne({where:{usuario:{id_usuario:id},desafio:{id_desafio:desafio.id_desafio},data_desafio:day},relations:['desafio']});
+    if(!row)throw new NotFoundException('Desafio indisponível.');
+    rows.push(await this.refreshProgress(manager,row,stats));
+   }
+   return rows;
+  });
+ }
+ async resgatarRecompensa(id:number,challengeId:number){
+  return this.db.transaction(async manager=>{
+   const user=await lockUser(manager,id);
+   const repo=manager.getRepository(UsuarioDesafio);
+   const row=await repo.findOne({where:{id_usuario_desafio:challengeId,usuario:{id_usuario:id}},relations:['desafio'],lock:{mode:'pessimistic_write'}});
+   if(!row)throw new NotFoundException('Desafio não encontrado para esta conta.');
+   const response=(alreadyClaimed:boolean)=>({message:alreadyClaimed?'Recompensa já resgatada.':`Recompensa de +${row.desafio.xp_recompensa} XP confirmada!`,xp_recompensa:row.desafio.xp_recompensa,alreadyClaimed,usuario:privateProfile(user)});
+   if(row.resgatado)return response(true);
+   if(row.data_desafio>dayKey())throw new BadRequestException('Desafio ainda não disponível.');
+   if(row.desafio.code)await this.refreshProgress(manager,row,await dailyStats(manager,id,row.data_desafio));
+   if(!row.concluido)throw new BadRequestException('O desafio ainda não foi concluído.');
+   await appendEvents(manager,user,[{event_key:'reward:'+row.id_usuario_desafio,activity:'challenge',kind:'reward',source_id:String(row.id_usuario_desafio),attempts:0,correct:0,xp:row.desafio.xp_recompensa}]);
+   row.resgatado=true;await repo.save(row);
+   return response(false);
+  });
+ }
 }

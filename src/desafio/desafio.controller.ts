@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Param } from '@nestjs/common';
+import { Controller, Get, Post, Param, ParseIntPipe } from '@nestjs/common';
 import { DesafioService } from './desafio.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Usuario } from '../entities/usuario.entity';
@@ -13,7 +13,7 @@ export class DesafioController {
   }
 
   @Post('resgatar/:id')
-  resgatarRecompensa(@CurrentUser() user: Usuario, @Param('id') id: string) {
-    return this.desafioService.resgatarRecompensa(user.id_usuario, +id);
+  resgatarRecompensa(@CurrentUser() user: Usuario, @Param('id',ParseIntPipe) id: number) {
+    return this.desafioService.resgatarRecompensa(user.id_usuario, id);
   }
 }

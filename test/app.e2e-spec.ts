@@ -40,7 +40,8 @@ suite('Minerva / isolated MySQL HTTP integration',()=>{
   const username=process.env.MINERVA_E2E_DB_USERNAME, dbPassword=process.env.MINERVA_E2E_DB_PASSWORD;
   const port=Number(process.env.MINERVA_E2E_DB_PORT||(remoteHost?4000:3306));
   if(!username||!dbPassword||!Number.isInteger(port)||port<1||port>65535)throw new Error('Set dedicated MINERVA_E2E_DB_USERNAME/PASSWORD/PORT.');
-  if(remoteHost&&(!/^[a-z0-9][a-z0-9.-]*\.tidbcloud\.com$/i.test(remoteHost)||process.env.MINERVA_E2E_REMOTE_DISPOSABLE!=='1'||process.env.MINERVA_MYSQL_BIN))throw new Error('Remote E2E requires an explicitly designated disposable TiDB Cloud instance and no native backup binary.');
+  if(remoteHost&&(!/^[a-z0-9][a-z0-9.-]*\.tidbcloud\.com$/i.test(remoteHost)||process.env.MINERVA_E2E_REMOTE_DISPOSABLE!=='1'))throw new Error('Remote E2E requires an explicitly designated disposable TiDB Cloud instance.');
+  if(remoteHost&&process.env.MINERVA_MYSQL_BIN&&(!process.env.MINERVA_E2E_DB_CA||!process.env.MINERVA_E2E_RESTORE_CA||!process.env.MINERVA_E2E_RESTORE_PASSWORD||!Number.isInteger(Number(process.env.MINERVA_E2E_RESTORE_PORT))||Number(process.env.MINERVA_E2E_RESTORE_PORT)<1024||Number(process.env.MINERVA_E2E_RESTORE_PORT)>65535||Number(process.env.MINERVA_E2E_RESTORE_PORT)===3306))throw new Error('Remote backup drill requires explicit TLS CAs and a separate disposable local MySQL restore target.');
   const host=remoteHost||'127.0.0.1';
   const caPath=process.env.MINERVA_E2E_DB_CA;const ca=caPath?readFileSync(caPath,'utf8'):undefined;
   admin=await createConnection({host,port,user:username,password:dbPassword,connectTimeout:15000,ssl:remoteHost||ca?{...(ca?{ca}:{}),rejectUnauthorized:true,verifyIdentity:Boolean(remoteHost)}:undefined});
@@ -260,7 +261,8 @@ suite('Minerva / isolated MySQL HTTP integration',()=>{
   if(!bin)throw new Error('MINERVA_MYSQL_BIN required for native backup test');
   const journalDir=join(backupRoot,'journal'),storage=join(backupRoot,'storage');
   const journal=openJournal(journalDir,Buffer.from(process.env.MINERVA_JOURNAL_KEY!,'hex'));
-  const source={host:'127.0.0.1',port:Number(process.env.MINERVA_E2E_DB_PORT),user:process.env.MINERVA_E2E_DB_USERNAME!,password:process.env.MINERVA_E2E_DB_PASSWORD!,database:schema,localFixture:true,ca:process.env.MINERVA_E2E_DB_CA};
+  const source={host:remoteHost||'127.0.0.1',port:Number(process.env.MINERVA_E2E_DB_PORT),user:process.env.MINERVA_E2E_DB_USERNAME!,password:process.env.MINERVA_E2E_DB_PASSWORD!,database:schema,localFixture:!remoteHost,ca:process.env.MINERVA_E2E_DB_CA};
+  const target=remoteHost?{host:'127.0.0.1',port:Number(process.env.MINERVA_E2E_RESTORE_PORT),user:'root',password:process.env.MINERVA_E2E_RESTORE_PASSWORD!,localFixture:true,ca:process.env.MINERVA_E2E_RESTORE_CA}:source;
   const cfg:BackupConfig={storage,key:randomBytes(32),journal,source,dumpBinary:join(bin,'mysqldump.exe'),mysqlBinary:join(bin,'mysql.exe')};
   const fixture=await http().post('/auth/register').send({nome:'Backup-only synthetic account',email:'backup@example.test',senha:password}).expect(201);
   const victim=fixture.body.usuario.id_usuario;
@@ -272,20 +274,21 @@ suite('Minerva / isolated MySQL HTTP integration',()=>{
   expect(maintainBackups(cfg).fresh).toBe(true);
   expect(await app.get(UsuarioService).deleteAccount(victim,password)).toEqual({deleted:true});
   beginDeletion(journal,identity); // simulate a commit succeeded but confirmation was interrupted
-  await expect(restoreBackup(cfg,backup.id,source)).rejects.toThrow('Unresolved');
+  await expect(restoreBackup(cfg,backup.id,target)).rejects.toThrow('Unresolved');
   expect(await reconcilePending(cfg)).toMatchObject({confirmed:1,unresolved:0});
   // Authenticated envelope must reject modification before opening restore schema.
   const tampered=Buffer.from(encrypted);tampered[tampered.length-1]^=1;writeFileSync(backup.file,tampered);
-  await expect(restoreBackup(cfg,backup.id,source)).rejects.toThrow();
+  await expect(restoreBackup(cfg,backup.id,target)).rejects.toThrow();
   writeFileSync(backup.file,encrypted);
-  const restored=await restoreBackup(cfg,backup.id,source);
+  const restored=await restoreBackup(cfg,backup.id,target);
+  const targetAdmin=remoteHost?await createConnection({host:target.host,port:target.port,user:target.user,password:target.password,ssl:{ca:readFileSync(target.ca!),rejectUnauthorized:true}}):admin;
   try{
-   const [rows]=await admin.query('SELECT id_usuario,session_version,password_reset_hash FROM `'+restored.database+'`.usuario') as any;
+   const [rows]=await targetAdmin.query('SELECT id_usuario,session_version,password_reset_hash FROM `'+restored.database+'`.usuario') as any;
    expect(rows.find((row:any)=>row.id_usuario===victim)).toBeUndefined();
    expect(rows.find((row:any)=>row.id_usuario===id)).toMatchObject({session_version:1,password_reset_hash:null});
    expect(restored.requiresNewJwtSecret).toBe(true);
    expect(await db.getRepository(Usuario).findOneBy({id_usuario:victim})).toBeNull();
-  }finally{if(/^minerva_restore_[a-f0-9]{12}$/.test(restored.database))await admin.query('DROP DATABASE `'+restored.database+'`');}
+  }finally{try{if(/^minerva_restore_[a-f0-9]{12}$/.test(restored.database))await targetAdmin.query('DROP DATABASE `'+restored.database+'`');}finally{if(remoteHost)await targetAdmin.end();}}
   expect(maintainBackups(cfg,backup.createdAt+14*DAY)).toMatchObject({pruned:1,fresh:false});
   expect(existsSync(backup.file)).toBe(false);
   expect(maintainBackups(cfg,backup.createdAt+16*DAY).journalPruned).toBeGreaterThan(0);

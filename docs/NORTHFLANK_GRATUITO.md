@@ -8,7 +8,7 @@ Decisão do responsável em 27/12/2026: usar o serviço restante do Northflank D
 |---|---|---|
 | API NestJS | Northflank, projeto Default, serviço `minerva-beta-api` | A provisionar após CI e gates de readiness |
 | Banco da beta | TiDB Cloud Starter, compatibilidade MySQL, instância `minerva-beta` | Candidato; não homologado |
-| Banco descartável | TiDB Cloud Starter, instância `minerva-homologacao` | Criado e ativo; testes remotos pendentes, somente dados sintéticos |
+| Banco descartável | TiDB Cloud Starter, instância `minerva-homologacao` | Integração HTTP remota homologada (7/7); somente dados sintéticos |
 | Backups e journal externo | Backblaze B2 Cloud Storage, bucket privado exclusivo | Candidato; ainda sem integração remota |
 | Job automatizado | Northflank, job `minerva-backup` | A provisionar somente se não houver cobrança |
 
@@ -66,4 +66,8 @@ Status: decisão registrada; instância de homologação `minerva-homologacao` c
 
 Evidência CI anterior à adição do harness remoto: frontend `9bb21e6` (run `52210847458`) e backend `2e10b5a` (run `52210862289`) concluídos com sucesso em 27/12/2026, incluindo build das imagens API/worker e auditoria no backend. Reexecutar para os commits posteriores.
 
-Primeira rodada remota: autenticação e conexão TLS ocorreram; a migration Gamification parou com `column does not exist: code` ao adicionar coluna e índice dependente na mesma instrução. A correção separa os comandos DDL nas migrations Gamification, PasswordReset e AccountIdentity, preservando nomes, restrições únicas e schema final; instalações que já aplicaram essas migrations não devem reaplicá-las. A suíte usa novo schema descartável em cada execução e agora verifica índices únicos no catálogo real. Não tentar retomar um schema parcialmente migrado sem revisão; repetir apenas na instância de homologação. A compatibilidade remota continua pendente até nova execução bem-sucedida.
+Primeira rodada remota: autenticação e conexão TLS ocorreram; a migration Gamification parou com `column does not exist: code` ao adicionar coluna e índice dependente na mesma instrução. A correção separa os comandos DDL nas migrations Gamification, PasswordReset e AccountIdentity, preservando nomes, restrições únicas e schema final; instalações que já aplicaram essas migrations não devem reaplicá-las. A suíte usa novo schema descartável em cada execução e agora verifica índices únicos no catálogo real. Não tentar retomar um schema parcialmente migrado sem revisão; repetir apenas na instância de homologação.
+
+Segunda rodada remota (resultado relatado pelo responsável): 7 testes HTTP passaram, 1 teste de backup foi ignorado, duração 47,797 s. Migrations, unicidade, autenticação, estudo, práticas, carga de 20 contas, privacidade/exclusão e rate limit aprovados nessa instância descartável. O modo de práticas durou 26,888 s no conjunto de operações, não confundir com latência de uma requisição. A integração remota foi homologada; desempenho de produção, backup e restauração continuam pendentes.
+
+Próxima prova de backup: `powershell -ExecutionPolicy Bypass -File .\minerva-backend\scripts\homologar-tidb.ps1 -ValidateBackup` (a partir da raiz Minerva; MySQL 8 local instalado). O script inicia uma instância MySQL exclusiva em loopback na porta 33307 com datadir temporário e credencial aleatória; usa TiDB exclusivamente como fonte sintética com TLS verificado. Gera snapshot AES-256-GCM, testa adulteração, reconciliação de exclusão, revogação de sessões e restauração no MySQL descartável. Não overwritar banco real. Usa ISRG Root X1 da lista de CAs confiáveis do Node ou `-CaFile` oficial. Essa prova não aprova B2, job remoto, retention efetiva ou restauração em TiDB; esses gates permanecem bloqueados.

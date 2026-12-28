@@ -35,7 +35,7 @@ function run(binary:string,args:string[],connection:Connection,input?:Buffer){
  const env:NodeJS.ProcessEnv={MYSQL_PWD:connection.password};
  for(const key of ['PATH','Path','SystemRoot','WINDIR','TEMP','TMP','LANG','LC_ALL'])if(process.env[key])env[key]=process.env[key];
  const result=spawnSync(binary,args,{input,env,maxBuffer:MAX,windowsHide:true,timeout:120_000});
- if(result.error||result.status!==0){const fixture=connection.localFixture===true&&/^minerva_(e2e|restore)_[a-f0-9]+$/.test(connection.database);const detail=fixture?String(result.stderr||'').replaceAll(connection.password,'[redacted]').slice(0,400):'';throw new Error('MySQL backup/restore command failed: '+(result.error?.name||result.status)+' '+detail);}
+ if(result.error||result.status!==0){const fixture=connection.localFixture===true&&/^minerva_(e2e|restore)_[a-f0-9]+$/.test(connection.database);const remoteFixture=process.env.NODE_ENV==='test'&&process.env.MINERVA_E2E_REMOTE_DISPOSABLE==='1'&&connection.host===process.env.MINERVA_E2E_TIDB_HOST&&/^[a-z0-9][a-z0-9.-]*\.tidbcloud\.com$/i.test(connection.host)&&/^minerva_e2e_[a-f0-9]{16}$/.test(connection.database);const detail=fixture||remoteFixture?String(result.stderr||'').replaceAll(connection.password,'[redacted]').slice(0,400):'';throw new Error('MySQL backup/restore command failed: '+(result.error?.name||result.status)+' '+detail);}
  return result.stdout;
 }
 function encrypt(plain:Buffer,meta:Metadata,key:Buffer){

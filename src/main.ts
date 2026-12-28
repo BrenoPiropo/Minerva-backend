@@ -40,7 +40,7 @@ async function bootstrap() {
   app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
 
   const port = configService.get<number>('PORT', 3000);
-  await app.listen(port);
+  await app.listen(port, configService.get<string>('BIND_HOST','0.0.0.0'));
   console.log(`🚀 Aplicação Minerva Backend rodando com segurança na porta: ${port}`);
 }
 bootstrap();

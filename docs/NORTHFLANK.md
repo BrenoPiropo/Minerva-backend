@@ -1,6 +1,8 @@
 # Northflank — implantação Minerva 1.0 (beta fechada)
 **Status:** configuração preparada; recursos ainda não provisionados, não liberados para participantes.
 
+**Decisão de 27/12/2026:** manter custo zero e preservar o Lethe. A arquitetura de projeto/addon/volumes dedicados abaixo fica como alternativa de plano pago, não autorizada. O caminho atual é o segundo serviço do projeto Default com banco e armazenamento externos, descrito em [NORTHFLANK_GRATUITO.md](NORTHFLANK_GRATUITO.md). Não executar o provisionamento abaixo sem resolver os gates desse plano.
+
 ## Recursos
 - Projeto dedicado minerva-beta; uma réplica da API (limites de abuso locais ao processo); porta HTTP 3000 exposta pelo proxy HTTPS gerenciado, nunca expor MySQL.
 - MySQL addon 8.0, TLS habilitado na criação (não desativar), database minerva_db, acesso privado. Criar usuários separados para migrations (DDL), API (DML e SELECT migrations) e backup (mínimo para dump consistente e leitura das identidades).

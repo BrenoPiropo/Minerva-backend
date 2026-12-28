@@ -16,11 +16,12 @@ $data=Join-Path $dir 'data'
 $init=Join-Path $dir 'init.sql'
 $err=Join-Path $dir 'mysql-error.log'
 $password='Fixture-'+[guid]::NewGuid().ToString('N')
-$keys=@('MINERVA_E2E_MYSQL','MINERVA_E2E_DB_USERNAME','MINERVA_E2E_DB_PASSWORD','MINERVA_E2E_DB_PORT','MINERVA_MYSQL_BIN','MINERVA_E2E_DB_CA')
+$keys=@('MINERVA_E2E_MYSQL','MINERVA_E2E_DB_USERNAME','MINERVA_E2E_DB_PASSWORD','MINERVA_E2E_DB_PORT','MINERVA_MYSQL_BIN','MINERVA_E2E_DB_CA','MINERVA_E2E_TIDB_HOST','MINERVA_E2E_REMOTE_DISPOSABLE')
 $saved=@{};foreach($key in $keys){$saved[$key]=[Environment]::GetEnvironmentVariable($key,'Process')}
 $process=$null
 Push-Location $backend
 try {
+  Remove-Item Env:MINERVA_E2E_TIDB_HOST,Env:MINERVA_E2E_REMOTE_DISPOSABLE -ErrorAction SilentlyContinue
   $common=@('--no-defaults',('--basedir="'+$base+'"'),('--datadir="'+$data+'"'),('--log-error="'+$err+'"'))
   $setup=Start-Process -FilePath $mysql -ArgumentList ($common+@('--initialize-insecure')) -WindowStyle Hidden -PassThru -Wait
   if($setup.ExitCode -ne 0){throw "Native MySQL initialization failed (exit $($setup.ExitCode))."}

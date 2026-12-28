@@ -1,5 +1,6 @@
 import { INestApplication, ValidationPipe, ClassSerializerInterceptor } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { randomBytes } from 'crypto';
 import {mkdtempSync,mkdirSync,rmSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
@@ -20,7 +21,8 @@ import { PracticeRound } from '../src/entities/practice-round.entity';
 import { LearningEvent } from '../src/entities/learning-event.entity';
 import { UsuarioWordStatus } from '../src/entities/status.entity';
 
-jest.setTimeout(60000);
+const remoteHost=process.env.MINERVA_E2E_TIDB_HOST;
+jest.setTimeout(remoteHost?180000:60000);
 const enabled=process.env.MINERVA_E2E_MYSQL==='1';
 // Never read the application .env for DB credentials; this suite creates its own uniquely named schema.
 const suite=enabled?describe:describe.skip;
@@ -36,12 +38,18 @@ suite('Minerva / isolated MySQL HTTP integration',()=>{
  const http=()=>request(app.getHttpServer());
  beforeAll(async()=>{
   const username=process.env.MINERVA_E2E_DB_USERNAME, dbPassword=process.env.MINERVA_E2E_DB_PASSWORD;
-  const port=Number(process.env.MINERVA_E2E_DB_PORT||3306);
+  const port=Number(process.env.MINERVA_E2E_DB_PORT||(remoteHost?4000:3306));
   if(!username||!dbPassword||!Number.isInteger(port)||port<1||port>65535)throw new Error('Set dedicated MINERVA_E2E_DB_USERNAME/PASSWORD/PORT.');
+  if(remoteHost&&(!/^[a-z0-9][a-z0-9.-]*\.tidbcloud\.com$/i.test(remoteHost)||process.env.MINERVA_E2E_REMOTE_DISPOSABLE!=='1'||process.env.MINERVA_MYSQL_BIN))throw new Error('Remote E2E requires an explicitly designated disposable TiDB Cloud instance and no native backup binary.');
+  const host=remoteHost||'127.0.0.1';
   const caPath=process.env.MINERVA_E2E_DB_CA;const ca=caPath?readFileSync(caPath,'utf8'):undefined;
-  admin=await createConnection({host:'127.0.0.1',port,user:username,password:dbPassword,connectTimeout:5000,ssl:ca?{ca,rejectUnauthorized:true}:undefined});
+  admin=await createConnection({host,port,user:username,password:dbPassword,connectTimeout:15000,ssl:remoteHost||ca?{...(ca?{ca}:{}),rejectUnauthorized:true,verifyIdentity:Boolean(remoteHost)}:undefined});
+  if(remoteHost){
+   const [rows]=await admin.query('SELECT VERSION() AS version') as any;
+   if(!/tidb/i.test(rows[0]?.version||''))throw new Error('Remote host must identify itself as TiDB.');
+  }
   await admin.query('CREATE DATABASE `'+schema+'` CHARACTER SET utf8mb4');created=true;
-  const env={NODE_ENV:'test',DB_HOST:'127.0.0.1',DB_PORT:String(port),DB_USERNAME:username,DB_PASSWORD:dbPassword,DB_DATABASE:schema,DB_SSL:ca?'true':'false',DB_SYNCHRONIZE:'false',JWT_SECRET:randomBytes(32).toString('hex'),JWT_EXPIRES_IN:'1h',ADMIN_USER_IDS:'1'};
+  const env={NODE_ENV:'test',DB_HOST:host,DB_PORT:String(port),DB_USERNAME:username,DB_PASSWORD:dbPassword,DB_DATABASE:schema,DB_SSL:remoteHost||ca?'true':'false',DB_SYNCHRONIZE:'false',JWT_SECRET:randomBytes(32).toString('hex'),JWT_EXPIRES_IN:'1h',ADMIN_USER_IDS:''};
   Object.assign(process.env,env);if(ca)process.env.DB_SSL_CA=ca;else delete process.env.DB_SSL_CA;
   if(process.env.MINERVA_MYSQL_BIN){
    backupRoot=mkdtempSync(join(tmpdir(),'minerva-backup-e2e-'));
@@ -63,8 +71,10 @@ suite('Minerva / isolated MySQL HTTP integration',()=>{
   await app.listen(0,'127.0.0.1');db=app.get(DataSource);
   const a=await http().post('/auth/register').send({nome:'Test one',email:'one@example.test',senha:password}).expect(201);
   const b=await http().post('/auth/register').send({nome:'Test two',email:'two@example.test',senha:password}).expect(201);
-  token=a.body.access_token;other=b.body.access_token;id=a.body.usuario.id_usuario;expect(id).toBe(1);
- },60000);
+  token=a.body.access_token;other=b.body.access_token;id=a.body.usuario.id_usuario;expect(id).toBeGreaterThan(0);
+  // Distributed auto-increment values need not begin at 1. Allow only this synthetic account.
+  app.get(ConfigService).set('ADMIN_USER_IDS',String(id));
+ },remoteHost?180000:60000);
  afterAll(async()=>{
   try{if(app)await app.close();else if(db?.isInitialized)await db.destroy();}
   finally{
@@ -214,7 +224,7 @@ suite('Minerva / isolated MySQL HTTP integration',()=>{
   const draft={step:0,answers:[-1,-1,-1,-1,-1,-1],skipPlacement:true,level:'A1_INICIO',goal:'geral',minutes:10,days:5,policyVersion:'beta-2',termsAccepted:true,metricsOptIn:false,complete:false};
   await http().put('/onboarding').set('Authorization',auth(recoveryToken)).send(draft).expect(409);
   await http().put('/onboarding').set('Authorization',auth(recoveryToken)).send({...draft,policyVersion:POLICY_VERSION}).expect(200);
-  // Admin allowlist is a startup configuration snapshot for this synthetic schema.
+  // Admin allowlist identifies only the synthetic operator of this schema.
    const path='/auth/admin/password-reset';
    await http().post(path).set('Authorization',auth(recoveryToken)).send({email:syntheticEmail}).expect(403);
    const issued=await http().post(path).set('Authorization',auth()).send({email:syntheticEmail}).expect(201);

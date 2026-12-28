@@ -51,7 +51,9 @@ suite('Minerva / isolated MySQL HTTP integration',()=>{
   await admin.query('CREATE DATABASE `'+schema+'` CHARACTER SET utf8mb4');created=true;
   const env={NODE_ENV:'test',DB_HOST:host,DB_PORT:String(port),DB_USERNAME:username,DB_PASSWORD:dbPassword,DB_DATABASE:schema,DB_SSL:remoteHost||ca?'true':'false',DB_SYNCHRONIZE:'false',JWT_SECRET:randomBytes(32).toString('hex'),JWT_EXPIRES_IN:'1h',ADMIN_USER_IDS:''};
   Object.assign(process.env,env);if(ca)process.env.DB_SSL_CA=ca;else delete process.env.DB_SSL_CA;
-  if(process.env.MINERVA_MYSQL_BIN){
+  delete process.env.DB_SSL_CA_FILE;
+  // Every run gets its own journal, including remote tests without a native dump binary.
+  {
    backupRoot=mkdtempSync(join(tmpdir(),'minerva-backup-e2e-'));
    mkdirSync(join(backupRoot,'journal'));mkdirSync(join(backupRoot,'storage'));
    const key=randomBytes(32);initializeJournal(join(backupRoot,'journal'),key);

@@ -8,7 +8,7 @@ Decisão do responsável em 27/12/2026: usar o serviço restante do Northflank D
 |---|---|---|
 | API NestJS | Northflank, projeto Default, serviço `minerva-beta-api` | A provisionar após CI e gates de readiness |
 | Banco da beta | TiDB Cloud Starter, compatibilidade MySQL, instância `minerva-beta` | Candidato; não homologado |
-| Banco descartável | TiDB Cloud Starter, instância `minerva-homologacao` | Candidato; somente dados sintéticos |
+| Banco descartável | TiDB Cloud Starter, instância `minerva-homologacao` | Criado e ativo; testes remotos pendentes, somente dados sintéticos |
 | Backups e journal externo | Backblaze B2 Cloud Storage, bucket privado exclusivo | Candidato; ainda sem integração remota |
 | Job automatizado | Northflank, job `minerva-backup` | A provisionar somente se não houver cobrança |
 
@@ -19,7 +19,7 @@ O plano Northflank exibido na conta tem 2 serviços, 2 jobs e 1 addon. O addon e
 1. Confirmar CI verde dos dois repositórios na branch `minerva-1.0/ciclos-a-d`, inclusive Dockerfiles e auditoria.
 2. Criar somente uma instância Starter MySQL-compatible `minerva-homologacao` sem limite pago. Não escolher PostgreSQL, Essential ou Dedicated. Selecionar região próxima à API dentre as gratuitas, conferir condições de transferência de dados antes de dados reais.
 3. Criar credencial restrita à instância descartável. Não usar credenciais do aplicativo nem inserir senha em chat, Git ou logs. Usar hostname completo oficial, porta fornecida e TLS com verificação do certificado/hostname.
-4. Em PowerShell, com a senha digitada localmente:
+4. Em PowerShell, com a senha digitada localmente, executar `powershell -ExecutionPolicy Bypass -File .\minerva-backend\scripts\homologar-tidb.ps1` a partir da raiz Minerva, ou seguir o procedimento manual abaixo:
 
 ```powershell
 cd "$HOME\Minerva\minerva-backend"
@@ -62,6 +62,6 @@ Somente depois da compatibilidade e armazenamento comprovados: criar instância 
 - https://www.backblaze.com/docs/cloud-storage-lifecycle-rules
 - https://northflank.com/pricing
 
-Status: decisão registrada; candidato externo não provisionado nem homologado. Nenhuma mudança no Lethe; a beta permanece bloqueada.
+Status: decisão registrada; instância de homologação `minerva-homologacao` criada no TiDB Cloud Starter (MySQL Compatible, v8.5.3, AWS São Paulo, limite mensal US$ 0, estado Active). A conexão pública requer TLS, e o painel indicava IP atual permitido. A senha inicial deve ser gerada no painel pelo responsável e utilizada no prompt local, nunca em chat ou Git. A instância beta e o armazenamento B2 ainda não foram provisionados nem homologados. Nenhuma mudança no Lethe; a beta permanece bloqueada.
 
 Evidência CI anterior à adição do harness remoto: frontend `9bb21e6` (run `52210847458`) e backend `2e10b5a` (run `52210862289`) concluídos com sucesso em 27/12/2026, incluindo build das imagens API/worker e auditoria no backend. Reexecutar para os commits posteriores.

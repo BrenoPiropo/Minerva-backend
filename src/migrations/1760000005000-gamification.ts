@@ -2,7 +2,10 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 export class Gamification1760000005000 implements MigrationInterface {
  async up(q:QueryRunner){
   await q.query('ALTER TABLE usuario ADD daily_goal_xp INT NOT NULL DEFAULT 50');
-  await q.query('ALTER TABLE desafio_diario ADD code VARCHAR(40) NULL, ADD UNIQUE KEY UQ_desafio_code (code)');
+  // TiDB resolves index columns against the schema before the ALTER statement.
+  // Publish the column first; the unique constraint must still be enforced.
+  await q.query('ALTER TABLE desafio_diario ADD code VARCHAR(40) NULL');
+  await q.query('ALTER TABLE desafio_diario ADD UNIQUE KEY UQ_desafio_code (code)');
   await q.query(`CREATE TABLE learning_event (
     id_usuario INT NOT NULL,event_key VARCHAR(160) NOT NULL,
     activity VARCHAR(40) NOT NULL,kind VARCHAR(16) NOT NULL,source_id VARCHAR(100) NOT NULL,
@@ -17,7 +20,8 @@ export class Gamification1760000005000 implements MigrationInterface {
   await q.query('DROP TABLE learning_event');
   await q.query("DELETE FROM usuario_desafio WHERE id_desafio IN (SELECT id_desafio FROM desafio_diario WHERE code IN ('daily-correct-v1','daily-study-v1','daily-review-v1'))");
   await q.query("DELETE FROM desafio_diario WHERE code IN ('daily-correct-v1','daily-study-v1','daily-review-v1')");
-  await q.query('ALTER TABLE desafio_diario DROP INDEX UQ_desafio_code, DROP COLUMN code');
+  await q.query('ALTER TABLE desafio_diario DROP INDEX UQ_desafio_code');
+  await q.query('ALTER TABLE desafio_diario DROP COLUMN code');
   await q.query('ALTER TABLE usuario DROP COLUMN daily_goal_xp');
  }
 }

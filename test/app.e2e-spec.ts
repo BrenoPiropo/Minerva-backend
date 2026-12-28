@@ -62,6 +62,16 @@ suite('Minerva / isolated MySQL HTTP integration',()=>{
   db=new DataSource(databaseOptions(key=>process.env[key]));
   await db.initialize();await db.runMigrations({transaction:'none'});
   expect(await db.showMigrations()).toBe(false);
+  // Verify physical uniqueness, not merely successful migration completion.
+  const indexes=await db.query(`SELECT INDEX_NAME AS index_name, COLUMN_NAME AS column_name, NON_UNIQUE AS non_unique
+    FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA=? AND INDEX_NAME IN
+    ('UQ_desafio_code','UQ_usuario_reset_hash','UQ_usuario_backup_identity')`,[schema]);
+  for(const [index_name,column_name] of [['UQ_desafio_code','code'],['UQ_usuario_reset_hash','password_reset_hash'],['UQ_usuario_backup_identity','backup_identity']]){
+   const matching=indexes.filter(row=>String(row.index_name).toLowerCase()===index_name.toLowerCase());
+   expect(matching).toHaveLength(1);
+   expect(matching[0].column_name).toBe(column_name);
+   expect(Number(matching[0].non_unique)).toBe(0);
+  }
   await db.getRepository(Word).insert({nome:'Book',traducao:'Livro',categoria:'Test fixture',dificuldade:'Beginner',exemplo:'A book.'});
   await db.destroy();
   const {AppModule}=await import('../src/app.module');

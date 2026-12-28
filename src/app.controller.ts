@@ -17,4 +17,9 @@ export class AppController {
   health() {
     return { status: 'ok' };
   }
+  @Get('ready')
+  @Public()
+  ready() {
+    return this.appService.ready();
+  }
 }

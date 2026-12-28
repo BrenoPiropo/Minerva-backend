@@ -1,4 +1,4 @@
-export const POLICY_VERSION = 'beta-2';
+export const POLICY_VERSION = 'beta-3';
 export const QUESTIONS = [
   {
     id: 'p01',

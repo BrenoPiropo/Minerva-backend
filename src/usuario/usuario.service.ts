@@ -1,3 +1,5 @@
+import {createHash,randomBytes,randomUUID} from 'crypto';
+import {beginDeletion,confirmDeletion,journalFromEnvironment} from '../backup/journal';
 import { privateProfile } from './usuario-response';
 import {
   Injectable,
@@ -34,6 +36,7 @@ export class UsuarioService {
     const novoUsuario = this.usuarioRepository.create({
       ...createUsuarioDto,
       senha: hashedPassword,
+      backup_identity:randomUUID(),
       xp_total: 0,
       nivel: '1',
       ofensiva_atual: 0,
@@ -90,18 +93,53 @@ export class UsuarioService {
 
   async deleteAccount(id:number,senha:unknown){
     if(typeof senha!=='string'||!senha.trim()||Buffer.byteLength(senha)>72)throw new BadRequestException('Confirme sua senha.');
-    return this.usuarioRepository.manager.transaction(async manager=>{
+    const journal=journalFromEnvironment();
+    let intent:ReturnType<typeof beginDeletion>|undefined;
+    const result=await this.usuarioRepository.manager.transaction(async manager=>{
       const repo=manager.getRepository(Usuario);
       const user=await repo.findOne({where:{id_usuario:id},lock:{mode:'pessimistic_write'}});
       if(!user)throw new NotFoundException();
       if(!await bcrypt.compare(senha,user.senha))throw new BadRequestException('Senha incorreta.');
+      if(journal)intent=beginDeletion(journal,user.backup_identity);
       // The legacy status FK does not cascade; other account FKs do.
       await manager.query('DELETE FROM usuario_word_status WHERE fk_usuario=?',[id]);
       await repo.delete({id_usuario:id});
       return {deleted:true};
     });
+    if(journal&&intent)confirmDeletion(journal,intent);
+    return result;
   }
 
+  async issuePasswordReset(email:string){
+    return this.usuarioRepository.manager.transaction(async manager=>{
+      const repo=manager.getRepository(Usuario);
+      const user=await repo.findOne({where:{email},lock:{mode:'pessimistic_write'}});
+      if(!user)throw new NotFoundException('Conta não encontrada.');
+      const code=randomBytes(32).toString('hex');
+      const expiresAt=new Date(Date.now()+30*60000);
+      user.password_reset_hash=createHash('sha256').update(code).digest('hex');
+      user.password_reset_expires_at=expiresAt;
+      await repo.save(user);
+      return {code,expiresAt,email:user.email};
+    });
+  }
+  async resetPassword(code:string,senha:string){
+    if(!/^[a-f0-9]{64}$/.test(code)||typeof senha!=='string'||Array.from(senha).length<8||Buffer.byteLength(senha)>72||!senha.trim())
+      throw new BadRequestException('Código ou senha inválidos.');
+    const hash=createHash('sha256').update(code).digest('hex');
+    return this.usuarioRepository.manager.transaction(async manager=>{
+      const repo=manager.getRepository(Usuario);
+      const user=await repo.findOne({where:{password_reset_hash:hash},lock:{mode:'pessimistic_write'}});
+      if(!user||!user.password_reset_expires_at||user.password_reset_expires_at.getTime()<=Date.now())
+        throw new BadRequestException('Código inválido ou expirado.');
+      user.senha=await bcrypt.hash(senha,10);
+      user.password_reset_hash=null;
+      user.password_reset_expires_at=null;
+      user.session_version=(user.session_version??0)+1;
+      await repo.save(user);
+      return {reset:true};
+    });
+  }
   async revokeSessions(id:number){await this.usuarioRepository.increment({id_usuario:id},"session_version",1);}
   async updateName(id: number, nome: unknown): Promise<Usuario> {
     if (typeof nome !== 'string' || !nome.trim() || nome.trim().length > 255) throw new BadRequestException('Nome invalido.');

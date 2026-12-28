@@ -9,12 +9,15 @@ import {
   Patch,
   Delete,
   Body,
+  Req,
+  Header,
   Inject,
   forwardRef,
   ForbiddenException,
   GoneException,
   ParseIntPipe,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { UsuarioService } from './usuario.service';
 import { CreateUsuarioDto } from './dto/create-usuario.dto';
 import { Public } from '../auth/decorators/public.decorator';
@@ -35,15 +38,15 @@ export class UsuarioController {
   @Public()
   @Throttle({default:{limit:30,ttl:60000}})
   @Post()
-  async criar(@Body() dto: CreateUsuarioDto) {
-    return privateProfile(await this.usuarioService.create(dto));
+  async criar(@Body() dto: CreateUsuarioDto,@Req() req:Request) {
+    return (await this.authService.register(dto,req.ip)).usuario;
   }
 
   @Public()
   @Throttle({default:{limit:10,ttl:60000}})
   @Post('login')
-  login(@Body() dto: LoginDto) {
-    return this.authService.login(dto);
+  login(@Body() dto: LoginDto,@Req() req:Request) {
+    return this.authService.login(dto,req.ip);
   }
 
   @Get('ranking')
@@ -56,13 +59,14 @@ export class UsuarioController {
 
   @Post('push-token')
   salvarPushToken() {
-    throw new GoneException('Lembretes remotos desativados; notificacoes locais opcionais serao disponibilizadas posteriormente.');
+    throw new GoneException('Lembretes remotos desativados; configure os lembretes locais opcionais no aplicativo.');
   }
   @Patch('me')
   async atualizarPerfil(@CurrentUser() user: Usuario, @Body() dto: UpdateProfileDto) {
     return privateProfile(await this.usuarioService.updateName(user.id_usuario, dto.nome));
   }
 
+  @Header('Cache-Control','no-store')
   @Get('me/export')
   @Throttle({default:{limit:3,ttl:60000}})
   exportAccount(@CurrentUser() user:Usuario){return this.usuarioService.exportAccount(user.id_usuario);}

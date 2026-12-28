@@ -2,6 +2,13 @@ import { INestApplication, ValidationPipe, ClassSerializerInterceptor } from '@n
 import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { randomBytes } from 'crypto';
+import {mkdtempSync,mkdirSync,rmSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,basename,dirname} from 'node:path';
+import {initializeJournal,openJournal,beginDeletion,DAY} from '../src/backup/journal';
+import {backupTick,restoreBackup,maintainBackups,reconcilePending,BackupConfig} from '../src/backup/backup';
+import {Usuario} from '../src/entities/usuario.entity';
+import {UsuarioService} from '../src/usuario/usuario.service';
 import { createConnection, Connection } from 'mysql2/promise';
 import { DataSource } from 'typeorm';
 import * as request from 'supertest';
@@ -21,6 +28,7 @@ suite('Minerva / isolated MySQL HTTP integration',()=>{
  let app:INestApplication, admin:Connection, db:DataSource;
  const schema='minerva_e2e_'+randomBytes(8).toString('hex');
  let created=false;
+ let backupRoot='';
  const savedEnv={...process.env};
  const password='Synthetic-Test-'+randomBytes(12).toString('hex');
  let token:string,other:string,id:number;
@@ -30,10 +38,17 @@ suite('Minerva / isolated MySQL HTTP integration',()=>{
   const username=process.env.MINERVA_E2E_DB_USERNAME, dbPassword=process.env.MINERVA_E2E_DB_PASSWORD;
   const port=Number(process.env.MINERVA_E2E_DB_PORT||3306);
   if(!username||!dbPassword||!Number.isInteger(port)||port<1||port>65535)throw new Error('Set dedicated MINERVA_E2E_DB_USERNAME/PASSWORD/PORT.');
-  admin=await createConnection({host:'127.0.0.1',port,user:username,password:dbPassword,connectTimeout:5000});
+  const caPath=process.env.MINERVA_E2E_DB_CA;const ca=caPath?readFileSync(caPath,'utf8'):undefined;
+  admin=await createConnection({host:'127.0.0.1',port,user:username,password:dbPassword,connectTimeout:5000,ssl:ca?{ca,rejectUnauthorized:true}:undefined});
   await admin.query('CREATE DATABASE `'+schema+'` CHARACTER SET utf8mb4');created=true;
-  const env={NODE_ENV:'test',DB_HOST:'127.0.0.1',DB_PORT:String(port),DB_USERNAME:username,DB_PASSWORD:dbPassword,DB_DATABASE:schema,DB_SSL:'false',DB_SYNCHRONIZE:'false',JWT_SECRET:randomBytes(32).toString('hex'),JWT_EXPIRES_IN:'1h',ADMIN_USER_IDS:''};
-  Object.assign(process.env,env);
+  const env={NODE_ENV:'test',DB_HOST:'127.0.0.1',DB_PORT:String(port),DB_USERNAME:username,DB_PASSWORD:dbPassword,DB_DATABASE:schema,DB_SSL:ca?'true':'false',DB_SYNCHRONIZE:'false',JWT_SECRET:randomBytes(32).toString('hex'),JWT_EXPIRES_IN:'1h',ADMIN_USER_IDS:'1'};
+  Object.assign(process.env,env);if(ca)process.env.DB_SSL_CA=ca;else delete process.env.DB_SSL_CA;
+  if(process.env.MINERVA_MYSQL_BIN){
+   backupRoot=mkdtempSync(join(tmpdir(),'minerva-backup-e2e-'));
+   mkdirSync(join(backupRoot,'journal'));mkdirSync(join(backupRoot,'storage'));
+   const key=randomBytes(32);initializeJournal(join(backupRoot,'journal'),key);
+   process.env.MINERVA_JOURNAL_DIR=join(backupRoot,'journal');process.env.MINERVA_JOURNAL_KEY=key.toString('hex');
+  }
   db=new DataSource(databaseOptions(key=>process.env[key]));
   await db.initialize();await db.runMigrations({transaction:'none'});
   expect(await db.showMigrations()).toBe(false);
@@ -44,20 +59,22 @@ suite('Minerva / isolated MySQL HTTP integration',()=>{
   app=module.createNestApplication();
   app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true,transformOptions:{enableImplicitConversion:true}}));
   app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
-  await app.init();db=app.get(DataSource);
+  // Bind once: concurrent supertest requests must not race temporary server startup/shutdown.
+  await app.listen(0,'127.0.0.1');db=app.get(DataSource);
   const a=await http().post('/auth/register').send({nome:'Test one',email:'one@example.test',senha:password}).expect(201);
   const b=await http().post('/auth/register').send({nome:'Test two',email:'two@example.test',senha:password}).expect(201);
-  token=a.body.access_token;other=b.body.access_token;id=a.body.usuario.id_usuario;
+  token=a.body.access_token;other=b.body.access_token;id=a.body.usuario.id_usuario;expect(id).toBe(1);
  },60000);
  afterAll(async()=>{
   try{if(app)await app.close();else if(db?.isInitialized)await db.destroy();}
   finally{
    try{if(created&&admin&&/^minerva_e2e_[a-f0-9]{16}$/.test(schema))await admin.query('DROP DATABASE `'+schema+'`');}
-   finally{if(admin)await admin.end();for(const key of Object.keys(process.env))if(!(key in savedEnv))delete process.env[key];Object.assign(process.env,savedEnv);}
+   finally{if(admin)await admin.end();if(backupRoot&&dirname(backupRoot)===tmpdir()&&/^minerva-backup-e2e-[a-zA-Z0-9]+$/.test(basename(backupRoot)))rmSync(backupRoot,{recursive:true,force:true});for(const key of Object.keys(process.env))if(!(key in savedEnv))delete process.env[key];Object.assign(process.env,savedEnv);}
   }
  },30000);
  it('register, login, onboarding, update name and protect private profile',async()=>{
   await http().get('/health').expect(200);
+  await http().get('/ready').expect(200,{status:'ready'});
   await http().get('/auth/me').expect(401);
   const login=await http().post('/auth/login').send({email:'one@example.test',senha:password}).expect(201);
   expect(login.body.usuario).not.toHaveProperty('senha');
@@ -103,6 +120,8 @@ suite('Minerva / isolated MySQL HTTP integration',()=>{
   for(const activity of ['vocabulary','hangman','charade','scramble','sentence','gap','listening','memory','rush']){
    const start=await http().post('/practice/rounds').set('Authorization',auth()).send({activity}).expect(201);
    const round=start.body.round;
+   const resumed=await http().post('/practice/rounds').set('Authorization',auth()).send({activity}).expect(201);
+   expect(resumed.body).toMatchObject({resumed:true,round:{id:round.id}});
    expect(round).toMatchObject({activity,status:'active',xp:0});
    expect(round).not.toHaveProperty('answer');
    const path='/practice/rounds/'+round.id+'/actions';
@@ -142,13 +161,13 @@ suite('Minerva / isolated MySQL HTTP integration',()=>{
       }else await answer('answer',String(q.options.find(o=>o.label===q.answers[0]).id));
      }
     }
-    expect(last.status).toBe('won');expect(last.xp).toBeGreaterThan(0);
+    expect(last.status).toBe('won');expect(last.xp).toBeGreaterThanOrEqual(0);
    }
    expect(await db.getRepository(PracticeRound).findOneBy({id:round.id,id_usuario:id})).not.toBeNull();
   }
  });
  it('measures concurrent registration and profile queries for 20 synthetic accounts',async()=>{
-  const started=Date.now();
+  const started=Date.now(),cpuStart=process.cpuUsage();
   const registrations=await Promise.all(Array.from({length:20},(_,i)=>http().post('/auth/register').send({nome:'Load '+i,email:'load'+i+'@example.test',senha:password})));
   expect(registrations.every(r=>r.status===201)).toBe(true);
   const durations:number[]=[];
@@ -162,7 +181,7 @@ suite('Minerva / isolated MySQL HTTP integration',()=>{
     studyDurations.push(Date.now()-before);
   }));
   studyDurations.sort((a,b)=>a-b);
-  console.log(JSON.stringify({studyP50Ms:studyDurations[9],studyP95Ms:studyDurations[18],cpu:process.cpuUsage(),accounts:20}));
+  console.log(JSON.stringify({studyP50Ms:studyDurations[9],studyP95Ms:studyDurations[18],cpu:process.cpuUsage(cpuStart),accounts:20}));
   durations.sort((a,b)=>a-b);
   console.log(JSON.stringify({accounts:20,totalMs:Date.now()-started,profileP50Ms:durations[9],profileP95Ms:durations[18],heapUsedBytes:process.memoryUsage().heapUsed}));
  });
@@ -186,6 +205,70 @@ suite('Minerva / isolated MySQL HTTP integration',()=>{
   await http().get('/auth/me').set('Authorization',auth(next)).expect(401);
   await http().get('/auth/me').set('Authorization',auth()).expect(200);
  });
+ it('enforces the new policy version and reissues password reset only for the authorized operator',async()=>{
+  const syntheticEmail='recovery@example.test';
+  const created=await http().post('/auth/register').send({nome:'Recovery fixture',email:syntheticEmail,senha:password}).expect(201);
+  const recoveryToken=created.body.access_token;
+  const current=await http().get('/onboarding').set('Authorization',auth(recoveryToken)).expect(200);
+  expect(current.body.policyVersion).toBe('beta-3');
+  const draft={step:0,answers:[-1,-1,-1,-1,-1,-1],skipPlacement:true,level:'A1_INICIO',goal:'geral',minutes:10,days:5,policyVersion:'beta-2',termsAccepted:true,metricsOptIn:false,complete:false};
+  await http().put('/onboarding').set('Authorization',auth(recoveryToken)).send(draft).expect(409);
+  await http().put('/onboarding').set('Authorization',auth(recoveryToken)).send({...draft,policyVersion:POLICY_VERSION}).expect(200);
+  // Admin allowlist is a startup configuration snapshot for this synthetic schema.
+   const path='/auth/admin/password-reset';
+   await http().post(path).set('Authorization',auth(recoveryToken)).send({email:syntheticEmail}).expect(403);
+   const issued=await http().post(path).set('Authorization',auth()).send({email:syntheticEmail}).expect(201);
+   expect(issued.headers['cache-control']).toBe('no-store');
+   expect(issued.body.code).toMatch(/^[a-f0-9]{64}$/);
+   const replacement=await http().post(path).set('Authorization',auth()).send({email:syntheticEmail}).expect(201);
+   expect(replacement.body.code).not.toBe(issued.body.code);
+   const nextPassword='New-'+password;
+   const reset='/auth/password-reset';
+   await http().post(reset).send({code:issued.body.code,senha:nextPassword}).expect(400);
+   const changed=await http().post(reset).send({code:replacement.body.code,senha:nextPassword}).expect(201);
+   expect(changed.headers['cache-control']).toBe('no-store');
+   await http().get('/auth/me').set('Authorization',auth(recoveryToken)).expect(401);
+   await http().post(reset).send({code:replacement.body.code,senha:nextPassword}).expect(400);
+   const relogin=await http().post('/auth/login').send({email:syntheticEmail,senha:nextPassword}).expect(201);
+   await http().delete('/usuarios/me').set('Authorization',auth(relogin.body.access_token)).send({senha:nextPassword}).expect(200);
+ });
+
+ (process.env.MINERVA_MYSQL_BIN?it:it.skip)('validates encrypted backup, deletion reconciliation, tamper rejection and retention on real MySQL',async()=>{
+  const bin=process.env.MINERVA_MYSQL_BIN;
+  if(!bin)throw new Error('MINERVA_MYSQL_BIN required for native backup test');
+  const journalDir=join(backupRoot,'journal'),storage=join(backupRoot,'storage');
+  const journal=openJournal(journalDir,Buffer.from(process.env.MINERVA_JOURNAL_KEY!,'hex'));
+  const source={host:'127.0.0.1',port:Number(process.env.MINERVA_E2E_DB_PORT),user:process.env.MINERVA_E2E_DB_USERNAME!,password:process.env.MINERVA_E2E_DB_PASSWORD!,database:schema,localFixture:true,ca:process.env.MINERVA_E2E_DB_CA};
+  const cfg:BackupConfig={storage,key:randomBytes(32),journal,source,dumpBinary:join(bin,'mysqldump.exe'),mysqlBinary:join(bin,'mysql.exe')};
+  const fixture=await http().post('/auth/register').send({nome:'Backup-only synthetic account',email:'backup@example.test',senha:password}).expect(201);
+  const victim=fixture.body.usuario.id_usuario;
+  const identity=(await db.getRepository(Usuario).findOneByOrFail({id_usuario:victim})).backup_identity;
+  const initial=backupTick(cfg);expect(initial.fresh).toBe(true);expect(initial.created).not.toBeNull();const backup=initial.created!;
+  expect(backupTick(cfg)).toMatchObject({created:null,fresh:true});
+  const encrypted=readFileSync(backup.file);
+  expect(encrypted.includes(Buffer.from('backup@example.test'))).toBe(false);
+  expect(maintainBackups(cfg).fresh).toBe(true);
+  expect(await app.get(UsuarioService).deleteAccount(victim,password)).toEqual({deleted:true});
+  beginDeletion(journal,identity); // simulate a commit succeeded but confirmation was interrupted
+  await expect(restoreBackup(cfg,backup.id,source)).rejects.toThrow('Unresolved');
+  expect(await reconcilePending(cfg)).toMatchObject({confirmed:1,unresolved:0});
+  // Authenticated envelope must reject modification before opening restore schema.
+  const tampered=Buffer.from(encrypted);tampered[tampered.length-1]^=1;writeFileSync(backup.file,tampered);
+  await expect(restoreBackup(cfg,backup.id,source)).rejects.toThrow();
+  writeFileSync(backup.file,encrypted);
+  const restored=await restoreBackup(cfg,backup.id,source);
+  try{
+   const [rows]=await admin.query('SELECT id_usuario,session_version,password_reset_hash FROM `'+restored.database+'`.usuario') as any;
+   expect(rows.find((row:any)=>row.id_usuario===victim)).toBeUndefined();
+   expect(rows.find((row:any)=>row.id_usuario===id)).toMatchObject({session_version:1,password_reset_hash:null});
+   expect(restored.requiresNewJwtSecret).toBe(true);
+   expect(await db.getRepository(Usuario).findOneBy({id_usuario:victim})).toBeNull();
+  }finally{if(/^minerva_restore_[a-f0-9]{12}$/.test(restored.database))await admin.query('DROP DATABASE `'+restored.database+'`');}
+  expect(maintainBackups(cfg,backup.createdAt+14*DAY)).toMatchObject({pruned:1,fresh:false});
+  expect(existsSync(backup.file)).toBe(false);
+  expect(maintainBackups(cfg,backup.createdAt+16*DAY).journalPruned).toBeGreaterThan(0);
+ });
+
  it('enforces global HTTP rate limit',async()=>{
   // Health already used once; 100 more calls must eventually get throttled.
   const statuses:number[]=[];

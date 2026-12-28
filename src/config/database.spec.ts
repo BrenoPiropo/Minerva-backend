@@ -1,3 +1,5 @@
+import {AccountIdentity1760000008000} from '../migrations/1760000008000-account-identity';
+import {PasswordReset1760000007000} from '../migrations/1760000007000-password-reset';
 import { AccountSessions1760000006000 } from '../migrations/1760000006000-account-sessions';
 import { Gamification1760000005000 } from '../migrations/1760000005000-gamification';
 import { PracticeRounds1760000004000 } from '../migrations/1760000004000-practice-rounds';
@@ -32,6 +34,8 @@ describe('Database configuration and baseline', () => {
         PracticeRounds1760000004000,
         Gamification1760000005000,
         AccountSessions1760000006000,
+        PasswordReset1760000007000,
+        AccountIdentity1760000008000,
       ],
     });
   });
@@ -55,10 +59,10 @@ describe('Database configuration and baseline', () => {
     ).toThrow('TLS');
   });
 
-  it('allows explicit non-TLS only on local production compose network', () => {
+  it('rejects unencrypted production database even on internal compose network', () => {
     expect(
-      options({ NODE_ENV: 'production', DB_HOST: 'db', DB_SSL: 'false' }),
-    ).toMatchObject({ ssl: false });
+      ()=>options({ NODE_ENV: 'production', DB_HOST: 'db', DB_SSL: 'false' }),
+    ).toThrow('TLS');
   });
 
   it.each([

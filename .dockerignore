@@ -6,3 +6,11 @@ dist
 .env.*
 npm-debug.log
 README.md
+
+backups/
+deletion-journal/
+*.backup
+*.backup.partial
+*.pem
+*.key
+*.log

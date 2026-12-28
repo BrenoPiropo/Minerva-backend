@@ -2,7 +2,7 @@
 export const riddles = [
   {
     "targetId": "charade-001",
-    "prompt": "What has keys but can't open locks?",
+    "prompt": "What musical instrument has black and white keys?",
     "answer": "piano / a piano",
     "hint": "Starts with P. 5 letter(s)."
   },
@@ -62,31 +62,31 @@ export const riddles = [
   },
   {
     "targetId": "charade-011",
-    "prompt": "What has a head, a tail, is brown, and has no legs?",
+    "prompt": "What coin is worth one cent in the United States?",
     "answer": "penny / a penny",
     "hint": "Starts with P. 5 letter(s)."
   },
   {
     "targetId": "charade-012",
     "prompt": "What comes once in a minute, twice in a moment, but never in a thousand years?",
-    "answer": "m",
+    "answer": "m / letter m / the letter m",
     "hint": "Starts with M. 1 letter(s)."
   },
   {
     "targetId": "charade-013",
-    "prompt": "What has many keys but can’t open a single lock?",
+    "prompt": "What do you use to type letters on a computer?",
     "answer": "keyboard / a keyboard",
     "hint": "Starts with K. 8 letter(s)."
   },
   {
     "targetId": "charade-014",
     "prompt": "What can you catch but not throw?",
-    "answer": "cold",
+    "answer": "cold / a cold",
     "hint": "Starts with C. 4 letter(s)."
   },
   {
     "targetId": "charade-015",
-    "prompt": "What has a bottom at the top?",
+    "prompt": "I am part of your body. I have a knee and a foot. What am I?",
     "answer": "leg / a leg",
     "hint": "Starts with L. 3 letter(s)."
   },
@@ -110,7 +110,7 @@ export const riddles = [
   },
   {
     "targetId": "charade-019",
-    "prompt": "What has legs but doesn’t walk?",
+    "prompt": "What has legs and does not walk, and you can eat a meal on it?",
     "answer": "table / a table",
     "hint": "Starts with T. 5 letter(s)."
   },
@@ -123,7 +123,7 @@ export const riddles = [
   {
     "targetId": "charade-021",
     "prompt": "What goes up but never comes down?",
-    "answer": "age",
+    "answer": "age / your age / my age",
     "hint": "Starts with A. 3 letter(s)."
   },
   {
@@ -140,7 +140,7 @@ export const riddles = [
   },
   {
     "targetId": "charade-024",
-    "prompt": "What has to be broken before you can eat it?",
+    "prompt": "I come from a chicken and have a shell. What am I?",
     "answer": "egg / an egg",
     "hint": "Starts with E. 3 letter(s)."
   },
@@ -164,9 +164,9 @@ export const riddles = [
   },
   {
     "targetId": "charade-028",
-    "prompt": "What has no beginning, end, or middle?",
-    "answer": "doughnut / a doughnut",
-    "hint": "Starts with D. 8 letter(s)."
+    "prompt": "I am a sweet round food with a hole in the middle. What am I?",
+    "answer": "doughnut / a doughnut / donut / a donut",
+    "hint": "Starts with D. 5 or 8 letters."
   },
   {
     "targetId": "charade-029",

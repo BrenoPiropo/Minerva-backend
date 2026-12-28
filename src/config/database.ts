@@ -1,3 +1,5 @@
+import {AccountIdentity1760000008000} from '../migrations/1760000008000-account-identity';
+import {PasswordReset1760000007000} from '../migrations/1760000007000-password-reset';
 import { AccountSessions1760000006000 } from '../migrations/1760000006000-account-sessions';
 import { LearningEvent } from '../entities/learning-event.entity';
 import { Gamification1760000005000 } from '../migrations/1760000005000-gamification';
@@ -8,6 +10,7 @@ import { UsuarioLearning } from '../entities/usuario-learning.entity';
 import { UserLearning1760000002000 } from '../migrations/1760000002000-user-learning';
 import { UsuarioOnboarding } from '../entities/usuario-onboarding.entity';
 import { UserOnboarding1760000001000 } from '../migrations/1760000001000-user-onboarding';
+import { readFileSync } from 'node:fs';
 import { DataSourceOptions } from 'typeorm';
 import { Usuario } from '../entities/usuario.entity';
 import { Word } from '../entities/word.entity';
@@ -42,9 +45,10 @@ export function databaseOptions(
     throw new Error('DB_SSL must be true or false');
   const ssl = sslValue === undefined ? production : sslValue === 'true';
   const local = ['localhost', '127.0.0.1', '::1', 'db'].includes(host);
-  if (production && !ssl && !local)
+  if (production && !ssl)
     throw new Error('Production remote database requires TLS');
-  const ca = get('DB_SSL_CA');
+  const caFile = get('DB_SSL_CA_FILE');
+  const ca = typeof caFile === 'string' && caFile ? readFileSync(caFile, 'utf8') : get('DB_SSL_CA');
   return {
     type: 'mysql',
     host,
@@ -71,6 +75,8 @@ export function databaseOptions(
       PracticeRounds1760000004000,
       Gamification1760000005000,
       AccountSessions1760000006000,
+      PasswordReset1760000007000,
+      AccountIdentity1760000008000,
     ],
     migrationsRun: false,
     migrationsTransactionMode: 'none',
@@ -78,6 +84,7 @@ export function databaseOptions(
     ssl: ssl
       ? {
           rejectUnauthorized: true,
+          verifyIdentity: production || !local,
           ...(typeof ca === 'string' && ca
             ? { ca: ca.replace(/\\n/g, '\n') }
             : {}),

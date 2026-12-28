@@ -3,20 +3,25 @@ import { ValidationPipe, ClassSerializerInterceptor } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import {journalFromEnvironment} from './backup/journal';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const configService = app.get(ConfigService);
 
+  if(configService.get('NODE_ENV')==='production')journalFromEnvironment(true);
+
   // Security Headers
   app.use(helmet());
 
   // CORS Configuration
-  const corsOrigin = configService.get<string>('CORS_ORIGIN', '*');
+  const production=configService.get('NODE_ENV')==='production';
+  const corsOrigin = configService.get<string>('CORS_ORIGIN', production?'':'*');
+  if(production&&corsOrigin==='*')throw new Error('Wildcard CORS forbidden in production');
   app.enableCors({
-    origin: corsOrigin === '*' ? true : corsOrigin.split(','),
+    origin: corsOrigin === '*' ? true : corsOrigin.split(',').map(origin=>origin.trim()).filter(Boolean),
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    credentials: true,
+    credentials: false,
   });
 
   // Global Input Validation Pipe

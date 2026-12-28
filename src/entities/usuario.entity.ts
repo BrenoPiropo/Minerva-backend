@@ -4,9 +4,14 @@ import { UsuarioWordStatus } from './status.entity';
 
 @Entity('usuario')
 @Unique('UQ_usuario_email', ['email'])
+@Unique('UQ_usuario_reset_hash',['password_reset_hash'])
+@Unique('UQ_usuario_backup_identity',['backup_identity'])
 export class Usuario {
   @PrimaryGeneratedColumn({ name: 'id_usuario' })
   id_usuario: number;
+
+  @Column({type:'char',length:36,name:'backup_identity',update:false})
+  @Exclude({toPlainOnly:true}) backup_identity:string;
 
   @Column()
   nome: string;
@@ -26,6 +31,11 @@ export class Usuario {
 
   @Column({name:'daily_goal_xp',default:50}) daily_goal_xp:number;
   @Column({name:'session_version',default:0}) @Exclude({toPlainOnly:true}) session_version:number;
+
+  @Column({type:'char',length:64,nullable:true,name:'password_reset_hash'})
+  @Exclude({toPlainOnly:true}) password_reset_hash:string|null;
+  @Column({type:'datetime',nullable:true,name:'password_reset_expires_at'})
+  @Exclude({toPlainOnly:true}) password_reset_expires_at:Date|null;
 
   @Column({ name: 'xp_total', default: 0 })
   xp_total: number;

@@ -20,6 +20,27 @@ export function dueWhere(id: number, now = new Date()) {
 export class PracticeService {
   constructor(private readonly db: DataSource) {}
   async start(id: number, activity: Activity, difficulty?: string, untimed = false) {
+    return this.db.transaction(async manager=>{
+    // One account lock serializes starts, actions and deletion in the same order.
+    await lockUser(manager,id);
+    const rounds=manager.getRepository(PracticeRound);
+    const active=await rounds.createQueryBuilder('r')
+      .where('r.id_usuario = :id',{id})
+      .andWhere("JSON_UNQUOTE(JSON_EXTRACT(r.state, '$.activity')) = :activity",{activity})
+      .andWhere("JSON_UNQUOTE(JSON_EXTRACT(r.state, '$.status')) = 'active'")
+      .orderBy('r.updatedAt','DESC').addOrderBy('r.id','ASC').getMany();
+    const now=Date.now();
+    let resume:PracticeRound|undefined;
+    for(const row of active){
+      if(!resume&&now-row.updatedAt.getTime()<ROUND_TTL_MS&&
+        (row.state.game?.deadline===undefined||row.state.game.deadline>now))resume=row;
+      else{
+        // Older duplicates and expired rounds are closed, preserving confirmed XP.
+        row.state={...row.state,status:'cancelled'};
+        await rounds.save(row);
+      }
+    }
+    if(resume)return {round:publicRound(resume.id,resume.state),resumed:true};
     let state;
     if (isGame(activity)) {
       state = createGame(activity, untimed);
@@ -28,10 +49,10 @@ export class PracticeService {
     } else {
       let word: Word | undefined;
       if (activity === 'review') {
-        const due = await this.db.getRepository(UsuarioWordStatus).find({ where: dueWhere(id), relations: ['word'], order: { nextReviewAt: 'ASC', id_status: 'ASC' }, take: 1 });
+        const due = await manager.getRepository(UsuarioWordStatus).find({ where: dueWhere(id), relations: ['word'], order: { nextReviewAt: 'ASC', id_status: 'ASC' }, take: 1 });
         word = due[0]?.word;
       } else {
-        const q = this.db.getRepository(Word).createQueryBuilder('w')
+        const q = manager.getRepository(Word).createQueryBuilder('w')
           .leftJoin('usuario_word_status', 's', 's.fk_word = w.idWord AND s.fk_usuario = :id', { id });
         q.andWhere("NOT EXISTS (SELECT 1 FROM word w2 WHERE w2.idWord < w.idWord AND LOWER(TRIM(w2.nome))=LOWER(TRIM(w.nome)) AND LOWER(TRIM(w2.traducao))=LOWER(TRIM(w.traducao)) AND w2.dificuldade=w.dificuldade AND w2.categoria=w.categoria AND COALESCE(TRIM(w2.exemplo),'')=COALESCE(TRIM(w.exemplo),''))");
         if (difficulty) q.andWhere('w.dificuldade = :difficulty', { difficulty });
@@ -42,12 +63,14 @@ export class PracticeService {
       const translation = activity === 'vocabulary' || activity === 'review';
       state = newRound(activity, { targetId: 'word-' + word.idWord, wordId: word.idWord, prompt: translation ? word.nome : 'Descubra a palavra em inglês', answer: translation ? word.traducao : word.nome.toLowerCase(), ...(translation ? { example: word.exemplo } : { hint: word.traducao }) });
     }
-    const row = this.db.getRepository(PracticeRound).create({ id: randomUUID(), id_usuario: id, state });
-    await this.db.getRepository(PracticeRound).save(row);
-    return { round: publicRound(row.id, state) };
+    const row = rounds.create({ id: randomUUID(), id_usuario: id, state });
+    await rounds.save(row);
+    return { round: publicRound(row.id, state), resumed:false };
+    });
   }
   async action(id: number, roundId: string, seq: number, action: Action, value?: string) {
     return this.db.transaction(async manager => {
+      const user=await lockUser(manager,id);
       const repo = manager.getRepository(PracticeRound);
       const row = await repo.findOne({ where: { id: roundId, id_usuario: id }, lock: { mode: 'pessimistic_write' } });
       if (!row) throw new NotFoundException('Rodada não encontrada.');
@@ -58,7 +81,7 @@ export class PracticeService {
       if (state === row.state) return publicRound(row.id, state);
       const events=practiceEvents(row.id,row.state,state);
       if(events.length){
-        const user=await lockUser(manager,id);
+
         if (state.wordId && (state.activity === 'vocabulary' || state.activity === 'review') && (state.status==='won'||state.status==='lost')) {
           const statuses=manager.getRepository(UsuarioWordStatus);
           const status=await statuses.findOne({where:{usuario:{id_usuario:id},word:{idWord:state.wordId}}})??statuses.create({usuario:user,word:{idWord:state.wordId},acertos:0,erros:0,reviewStage:0});

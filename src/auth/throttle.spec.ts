@@ -1,3 +1,4 @@
+import {ConfigModule} from '@nestjs/config';
 import { INestApplication } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
@@ -9,7 +10,7 @@ describe('HTTP auth throttling',()=>{
  let app:INestApplication;
  const service={login:jest.fn().mockResolvedValue({})};
  beforeAll(async()=>{
-  const module=await Test.createTestingModule({imports:[ThrottlerModule.forRoot([{ttl:60000,limit:100}])],controllers:[AuthController],providers:[{provide:AuthService,useValue:service},{provide:APP_GUARD,useClass:ThrottlerGuard}]}).compile();
+  const module=await Test.createTestingModule({imports:[ConfigModule,ThrottlerModule.forRoot([{ttl:60000,limit:100}])],controllers:[AuthController],providers:[{provide:AuthService,useValue:service},{provide:APP_GUARD,useClass:ThrottlerGuard}]}).compile();
   app=module.createNestApplication();await app.init();
  });
  afterAll(async()=>{await app?.close();});

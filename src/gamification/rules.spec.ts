@@ -1,3 +1,4 @@
+import {limitPracticeXp} from './rules';
 import { dayKey, effectiveStreak, lessonEvents, levelFor, markStudy, practiceEvents, summarize } from './rules';
 import { applyAction, newRound } from '../practice/round';
 import { createGame } from '../practice/games';
@@ -37,4 +38,12 @@ describe('MN10-050–054 reward and day rules',()=>{
   expect(new Set(events.map(e=>e.event_key)).size).toBe(2);
   expect(summarize([...events,{activity:'challenge',kind:'reward',attempts:0,correct:0,xp:30},{activity:'review',kind:'answer',attempts:1,correct:1,xp:10}])).toEqual({xp:40,attempts:2,correct:2,reviews:1});
  });
+});
+
+test('caps repeatable XP without changing educational correctness, lessons or due reviews',()=>{
+ const event={event_key:'r',activity:'charade',kind:'answer' as const,source_id:'r',attempts:1,correct:1,xp:10};
+ expect(limitPracticeXp(event,295)).toMatchObject({xp:5,correct:1,attempts:1});
+ expect(limitPracticeXp(event,300).xp).toBe(0);
+ expect(limitPracticeXp({...event,activity:'lesson'},300).xp).toBe(10);
+ expect(limitPracticeXp({...event,activity:'review'},300).xp).toBe(10);
 });

@@ -1,0 +1,23 @@
+import {Repository} from 'typeorm';
+import {createHash} from 'crypto';
+import * as bcrypt from 'bcrypt';
+import {Usuario} from '../entities/usuario.entity';
+import {UsuarioService} from './usuario.service';
+test('recovery code is stored as a hash, single use, expires and revokes sessions',async()=>{
+ const user={id_usuario:1,email:'student@example.test',senha:'old-hash',session_version:3,password_reset_hash:null as string|null,password_reset_expires_at:null as Date|null};
+ const repo={findOne:jest.fn(async({where})=>where.email===user.email||(where.password_reset_hash&&where.password_reset_hash===user.password_reset_hash)?user:null),save:jest.fn()};
+ const manager={getRepository:()=>repo};
+ const service=new UsuarioService({manager:{transaction:(fn:(m:typeof manager)=>unknown)=>fn(manager)}} as unknown as Repository<Usuario>);
+ const first=await service.issuePasswordReset(user.email);
+ expect(user.password_reset_hash).toBe(createHash('sha256').update(first.code).digest('hex'));
+ expect(user.password_reset_hash).not.toBe(first.code);
+ const second=await service.issuePasswordReset(user.email);
+ await expect(service.resetPassword(first.code,'new-password')).rejects.toThrow();
+ user.password_reset_expires_at=new Date(Date.now()-1000);
+ await expect(service.resetPassword(second.code,'new-password')).rejects.toThrow();
+ const valid=await service.issuePasswordReset(user.email);
+ expect(await service.resetPassword(valid.code,'new-password')).toEqual({reset:true});
+ expect(await bcrypt.compare('new-password',user.senha)).toBe(true);
+ expect(user.session_version).toBe(4);expect(user.password_reset_hash).toBeNull();
+ await expect(service.resetPassword(valid.code,'new-password')).rejects.toThrow();
+});

@@ -10,7 +10,7 @@ async function main(){
  if(!['localhost','127.0.0.1','::1'].includes(config.DB_HOST)||
     String(config.DB_PORT||'3306')!=='3306'||config.DB_DATABASE!=='minerva_db'||config.NODE_ENV==='production')
     throw new Error('Migration bloqueada: configure minerva_db local na porta 3306.');
- const env={...config,DB_HOST:'127.0.0.1',DB_PORT:'3306',DB_SSL:'false',DB_SYNCHRONIZE:'false',NODE_ENV:'development'};
+ const env={...config,DB_HOST:'127.0.0.1',DB_PORT:'3306',DB_SYNCHRONIZE:'false',NODE_ENV:'development'};
  const db=new DataSource(databaseOptions(k=>env[k]));
  await db.initialize();
  try{

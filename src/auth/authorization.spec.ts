@@ -69,6 +69,8 @@ describe('MN10-004 JWT authorization', () => {
       throw new NotFoundException();
     }),
     revokeSessions:jest.fn(async()=>{}),
+    issuePasswordReset:jest.fn().mockResolvedValue({code:"synthetic"}),
+    resetPassword:jest.fn().mockResolvedValue({reset:true}),
     exportAccount:jest.fn(async id=>({profile:{id_usuario:id}})),
     deleteAccount:jest.fn(async()=>({deleted:true})),
     updateName: jest.fn(async (id,nome)=>({...user,id_usuario:id,nome})),
@@ -566,6 +568,16 @@ describe('MN10-004 JWT authorization', () => {
     expect(jwt.verify(body.access_token).sub).toBe(1);
   });
 
+  it('requires an admin for issuing password recovery and validates reset payload',async()=>{
+    const http=()=>request(app.getHttpServer());
+    const issue='/auth/admin/password-reset';
+    await http().post(issue).send({email:'student@example.test'}).expect(401);
+    await http().post(issue).set('Authorization',bearer(1)).send({email:'student@example.test'}).expect(403);
+    await http().post(issue).set('Authorization',bearer(2)).send({email:'student@example.test'}).expect(201);
+    expect(users.issuePasswordReset).toHaveBeenCalledWith('student@example.test');
+    await http().post('/auth/password-reset').send({code:'bad',senha:'valid-password'}).expect(400);
+    await http().post('/auth/password-reset').send({code:'a'.repeat(64),senha:'valid-password'}).expect(201,{reset:true});
+  });
   it('only exports and deletes data in the authenticated account',async()=>{
     const http=()=>request(app.getHttpServer());
     await http().get('/usuarios/me/export').expect(401);

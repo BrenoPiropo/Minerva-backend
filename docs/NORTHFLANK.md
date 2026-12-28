@@ -46,3 +46,6 @@ MINERVA_JOURNAL_KEY=<32 bytes aleatórios em hex>
 - https://northflank.com/docs/v1/application/getting-started/build-and-deploy-your-code
 
 O Docker Compose legado não é a configuração de produção; use esta arquitetura. A execução remota depende da conta Northflank, acesso ao repositório e aprovação do plano/custos. Não pressupor que volumes, addons e jobs sejam gratuitos.
+
+## Verificação da conta existente
+A equipe Piropo possui plano Developer Sandbox ativo: 2 serviços, 2 jobs e 1 addon; a criação de segundo projeto PaaS gratuito foi bloqueada pela plataforma. O projeto Default já contém lethe-beta-api e lethe-beta-mysql em funcionamento. Nenhuma mudança foi feita no Lethe, nenhuma contratação ou criação de recurso Minerva foi efetivada. O Minerva necessita de uma decisão de infraestrutura separada (custo estimado e aprovação prévia ou backend no segundo serviço com MySQL/backup externos). Não reutilizar silenciosamente banco, credenciais ou journal do Lethe.

@@ -12,7 +12,7 @@ class StartDto {
 }
 class ActionDto {
   @IsInt() @Min(0) seq: unknown;
-  @IsIn(['answer', 'guess', 'skip', 'cancel', 'flip', 'finish']) action: Action;
+  @IsIn(['answer', 'guess', 'skip', 'cancel', 'flip', 'flipPair', 'finish']) action: Action;
   @ValidateIf((_,value)=>value!==undefined) @IsString() @MaxLength(512) value?: unknown;
 }
 @Controller('practice/rounds')

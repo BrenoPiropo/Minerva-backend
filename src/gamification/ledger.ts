@@ -2,7 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { Usuario } from '../entities/usuario.entity';
 import { LearningEvent } from '../entities/learning-event.entity';
-import { dayKey, EventDraft, levelFor, markStudy, summarize, countsTowardPracticeCap, limitPracticeXp } from './rules';
+import { dayKey, EventDraft, levelFor, markStudy, summarize, countsTowardPracticeCap, limitPracticeXp, repeatableActivities } from './rules';
 export async function lockUser(manager:EntityManager,id:number){
  const user=await manager.getRepository(Usuario).findOne({where:{id_usuario:id},lock:{mode:'pessimistic_write'}});
  if(!user)throw new NotFoundException('Conta não encontrada.');
@@ -14,7 +14,13 @@ export async function appendEvents(manager:EntityManager,user:Usuario,events:Eve
  let xp=0,changed=false;
  let practiceXp=0;
  if(events.some(event=>event.xp>0&&countsTowardPracticeCap(event))){
-  practiceXp=(await repo.findBy({id_usuario:user.id_usuario,day:dayKey(now)})).filter(countsTowardPracticeCap).reduce((sum,e)=>sum+e.xp,0);
+  // Sum only eligible XP in SQL; do not hydrate every daily event on each answer.
+  const row=await repo.createQueryBuilder('e').select('COALESCE(SUM(e.xp), 0)','total')
+   .where('e.id_usuario = :id AND e.day = :day',{id:user.id_usuario,day:dayKey(now)})
+   .andWhere('e.kind <> :reward',{reward:'reward'})
+   .andWhere('e.activity IN (:...activities)',{activities:[...repeatableActivities]})
+   .getRawOne<{total:string|number}>();
+  practiceXp=Number(row?.total??0);
  }
  for(const event of events){
   if(await repo.findOneBy({id_usuario:user.id_usuario,event_key:event.event_key}))continue;

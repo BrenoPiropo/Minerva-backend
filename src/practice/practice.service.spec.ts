@@ -13,7 +13,8 @@ describe('Practice transactional persistence', () => {
     const rounds = {findOne:jest.fn(async ({where})=>where.id_usuario===7?round:null),save:jest.fn()};
     const users = {findOne:jest.fn().mockResolvedValue(user),save:jest.fn()};
     const statuses = {findOne:jest.fn().mockResolvedValue(null),create:jest.fn(v=>v),save:jest.fn()};
-    const ledger={findBy:jest.fn().mockResolvedValue([]),findOneBy:jest.fn().mockResolvedValue(null),insert:jest.fn()};
+    const capQuery={select:jest.fn().mockReturnThis(),where:jest.fn().mockReturnThis(),andWhere:jest.fn().mockReturnThis(),getRawOne:jest.fn().mockResolvedValue({total:'0'})};
+    const ledger={createQueryBuilder:jest.fn(()=>capQuery),findOneBy:jest.fn().mockResolvedValue(null),insert:jest.fn()};
     const repos = new Map<any,any>([[PracticeRound,rounds],[Usuario,users],[UsuarioWordStatus,statuses],[LearningEvent,ledger]]);
     const manager = {getRepository:(entity:any)=>repos.get(entity)};
     const db = {transaction:jest.fn(fn=>fn(manager))} as unknown as DataSource;

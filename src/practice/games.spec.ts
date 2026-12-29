@@ -118,3 +118,28 @@ describe('MN10-042–049 educational minigames',()=>{
   expect(result).toMatchObject({status:'cancelled',correct:0,xp:0,attempts:0});
  });
 });
+
+
+it('batches memory pairs atomically without revealing untouched cards or accepting stale/duplicated moves',()=>{
+ const row=createGame('memory',false,0,()=>0.99);
+ const [a]=row.game!.cards;
+ const b=row.game!.cards.find(c=>c.pair===a.pair&&c.id!==a.id)!;
+ const wrong=row.game!.cards.find(c=>c.pair!==a.pair)!;
+ expect(publicGame(row).pairActions).toBe(true);
+ expect(()=>applyAction(row,0,'flipPair',a.id+','+a.id)).toThrow();
+ expect(()=>applyAction(row,0,'flipPair',a.id+',999')).toThrow();
+ expect(row).toMatchObject({sequence:0,attempts:0,correct:0});
+ expect(row.game!.opened).toEqual([]);
+ const partial=applyAction(row,0,'flip',String(a.id));
+ expect(()=>applyAction(partial,1,'flipPair',b.id+','+wrong.id)).toThrow();
+ const value=a.id+','+b.id;
+ const batched=applyAction(row,0,'flipPair',value);
+ const legacy=applyAction(partial,1,'flip',String(b.id));
+ expect(batched).toMatchObject({sequence:1,attempts:legacy.attempts,correct:legacy.correct});
+ expect(batched.game!.matched).toEqual(legacy.game!.matched);
+ expect(applyAction(batched,0,'flipPair',value)).toBe(batched);
+ expect(()=>applyAction(batched,0,'flipPair',wrong.id+','+b.id)).toThrow();
+ expect(publicGame(batched).cards!.filter(c=>!c.matched).every(c=>!('label' in c))).toBe(true);
+ expect(()=>applyAction(batched,1,'flipPair',a.id+','+wrong.id)).toThrow();
+ for(const mode of gameActivities.filter(m=>m!=='memory'))expect(()=>applyAction(createGame(mode),0,'flipPair','0,1')).toThrow();
+});

@@ -3,7 +3,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { gameActivities, gameAction, publicGame, GameState } from './games';
 export const activities = ['vocabulary', 'review', 'hangman', 'charade', 'scramble', ...gameActivities] as const;
 export type Activity = typeof activities[number];
-export type Action = 'answer' | 'guess' | 'skip' | 'cancel' | 'flip' | 'finish';
+export type Action = 'answer' | 'guess' | 'skip' | 'cancel' | 'flip' | 'flipPair' | 'finish';
 export type Round = {
   activity: Activity; targetId: string; wordId?: number; prompt: string; answer: string;
   example?: string; hint?: string; tiles?: { id: number; letter: string }[];

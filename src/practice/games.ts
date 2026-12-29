@@ -57,6 +57,14 @@ export function gameAction(round:Round,action:Action,value:string,now:number):Ro
  if(game.deadline!==undefined&&now>=game.deadline)return finish(round,'timeout');
  if(action==='finish'&&game.mode==='rush')return finish(round,'finished');
  if(game.mode==='memory'){
+  // A pair is one atomic attempt. A partially opened pair must be completed by flip.
+  if(action==='flipPair'){
+   if(!/^\d+,\d+$/.test(value)||game.opened.length===1)throw new BadRequestException('Invalid pair.');
+   const [first,second]=value.split(',');
+   if(Number(first)===Number(second))throw new BadRequestException('Choose distinct cards.');
+   gameAction(round,'flip',first,now);
+   return gameAction(round,'flip',second,now);
+  }
   if(action!=='flip'||!/^\d+$/.test(value))throw new BadRequestException('Selecione uma carta válida.');
   const id=Number(value);
   if(!game.cards.some(c=>c.id===id)||game.matched.includes(id))throw new BadRequestException('Carta indisponível.');
@@ -103,7 +111,7 @@ export function publicGame(round:Round,now=Date.now()){
  return {mode:g.mode,total:g.mode==='memory'?g.cards.length/2:g.questions.length,index:g.index,
   ...(q?{question:{id:q.id,prompt:q.prompt,options:q.options,...(q.audio?{audioText:q.audio}:{})}}:{}),
   ...(g.feedback?{feedback:g.feedback}:{}),
-  ...(g.mode==='memory'?{cards:g.cards.map(c=>({id:c.id,matched:g.matched.includes(c.id),faceUp:visible.has(c.id),...(visible.has(c.id)?{label:c.label,language:c.language}:{})}))}:{}),
+  ...(g.mode==='memory'?{pairActions:true,cards:g.cards.map(c=>({id:c.id,matched:g.matched.includes(c.id),faceUp:visible.has(c.id),...(visible.has(c.id)?{label:c.label,language:c.language}:{})}))}:{}),
   ...(g.deadline!==undefined?{remainingMs:Math.max(0,g.deadline-now)}:{}),
   ...(g.endReason?{endReason:g.endReason}:{})
  };

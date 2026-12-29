@@ -50,7 +50,7 @@ export function summarize(events: Pick<LearningEvent,'kind'|'xp'|'attempts'|'cor
 }
 
 export const DAILY_REPEATABLE_XP_CAP=300;
-const repeatableActivities=new Set(['vocabulary','hangman','charade','scramble','sentence','gap','listening','memory','rush']);
+export const repeatableActivities=new Set(['vocabulary','hangman','charade','scramble','sentence','gap','listening','memory','rush']);
 export const countsTowardPracticeCap=(event:Pick<LearningEvent,'activity'|'kind'>)=>event.kind!=='reward'&&repeatableActivities.has(event.activity);
 export function limitPracticeXp(event:EventDraft,earned:number):EventDraft{
  return countsTowardPracticeCap(event)?{...event,xp:Math.max(0,Math.min(event.xp,DAILY_REPEATABLE_XP_CAP-earned))}:event;
